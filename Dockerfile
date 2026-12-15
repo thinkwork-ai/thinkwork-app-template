@@ -11,7 +11,7 @@ RUN pnpm install --frozen-lockfile
 
 FROM deps AS build
 COPY . .
-RUN pnpm build
+RUN pnpm build && node scripts/bundle-runtime-scripts.mjs
 
 FROM node:24-bookworm-slim AS runtime
 ENV NODE_ENV=production \
@@ -20,6 +20,7 @@ ENV NODE_ENV=production \
     AUTH_SIGNUP=invited \
     ORG_CREATION=closed \
     AGENT_ENGINE=anthropic-bedrock \
+    AGENT_NATIVE_SKIP_ENSURE_TABLES=1 \
     AGENT_NATIVE_DISABLE_AUTO_DEV_ACCOUNT=1 \
     AGENT_NATIVE_DISABLE_DESKTOP_SSO_FALLBACK=1 \
     AGENT_NATIVE_TELEMETRY_DISABLED=1
@@ -28,6 +29,8 @@ WORKDIR /app
 COPY --from=build --chown=node:node /app/package.json ./package.json
 COPY --from=build --chown=node:node /app/thinkwork-app.json ./thinkwork-app.json
 COPY --from=build --chown=node:node /app/.output ./.output
+COPY --from=build --chown=node:node /app/.aws-scripts/scripts ./scripts
+COPY --from=build --chown=node:node /app/.aws-scripts/bin/tsx ./node_modules/.bin/tsx
 COPY --from=build --chown=node:node /app/server/db/migrations ./server/db/migrations
 
 USER node
