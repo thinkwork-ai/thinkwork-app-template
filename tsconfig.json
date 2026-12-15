@@ -1,0 +1,27 @@
+{
+  "extends": "@agent-native/core/tsconfig.base.json",
+  "compilerOptions": {
+    "ignoreDeprecations": "5.0",
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "rootDirs": [".", "./.react-router/types"],
+    "paths": {
+      "*": ["./*"],
+      "@/*": ["./app/*"],
+      "@shared/*": ["./shared/*"]
+    }
+  },
+  "include": [
+    "app/**/*",
+    "actions/**/*",
+    "server/**/*",
+    "shared/**/*",
+    "scripts/**/*",
+    "tests/**/*",
+    "vite.config.ts",
+    "vitest.config.ts",
+    "react-router.config.ts",
+    "agent-native.config.ts",
+    ".react-router/types/**/*",
+    ".generated/**/*"
+  ]
+}

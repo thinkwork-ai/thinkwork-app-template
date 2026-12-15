@@ -1,0 +1,1480 @@
+diff --git a/dist/app/agentkit/react/components.d.ts b/dist/app/agentkit/react/components.d.ts
+index d11a374c7ad4c78e751026f24b9856b483e8a371..b6a6abfde9ec58b0af1c45d832277abda7991cd2 100644
+--- a/dist/app/agentkit/react/components.d.ts
++++ b/dist/app/agentkit/react/components.d.ts
+@@ -75,6 +75,8 @@ export declare function AgentMessageView({ value: message, threadId, }: AgentKit
+ export declare function AgentRunFailure({ error, runId, threadId, }: AgentRunFailureRenderProps): import("react").JSX.Element;
+ export declare function AgentConnectionErrorView({ error, threadId, recover, recovering, recoveryError, }: AgentConnectionErrorRenderProps): import("react").JSX.Element;
+ export interface AgentKitComposerProps extends Omit<Pick<PromptComposerProps, "slashCommands" | "slashSkills" | "includeDefaultSlashCommands" | "includeDefaultSlashSkills" | "onSlashCommand" | "plusMenuMode" | "voiceEnabled" | "autoFocus" | "disabled" | "isReferenceTarget" | "submissionDisabled" | "onDisabledClick" | "initialText" | "initialTextKey" | "layoutVariant" | "availableModels" | "modelListLoading" | "selectedModel" | "selectedEngine" | "selectedEffort" | "placeholder" | "onConnectProvider" | "onConnectLocalRuntime" | "imageModelMenu" | "onModelChange" | "onEffortChange" | "availableAgents" | "selectedAgent" | "agentOnly" | "onAgentChange" | "onModelSelectorOpenChange" | "modelStatusChecksEnabled" | "showMissingApiKeySetup" | "attachmentsEnabled" | "onAttachmentRequest" | "contextButtonTooltipDisabled" | "onTextChange" | "contextItems" | "onRemoveContextItem" | "onInspectContextItem" | "onRetryContextItem" | "contextMenuItems" | "attachmentAdapter" | "inlineTextAttachments" | "extraActionButton" | "onSubmit" | "onSubmissionPendingChange" | "onAttachmentError" | "interceptBuildRequestsForBuilder" | "planModeDisabled" | "planModeDisabledReason" | "stopButton">, "onSubmit"> {
++    /** Factory patch: `false` hides the Plan/Act selector (and its Shift+Tab toggle). Default true. */
++    showModeSelector?: boolean;
+     /** Override the default AgentKit submit path when the host owns send options. */
+     onSubmit?: PromptComposerProps["onSubmit"];
+     /** Opt in to Agent-Native provider UI when this host owns that setup flow. */
+@@ -98,7 +100,7 @@ export interface AgentKitComposerProps extends Omit<Pick<PromptComposerProps, "s
+     /** Shared host toolbar controls shown above the composer. */
+     toolbarSlot?: ReactNode;
+ }
+-export declare function AgentKitComposer({ threadId: requestedThreadId, className, announcePendingSubmission, queueWhileRunning, showModelSelector, slashCommands, slashSkills, includeDefaultSlashCommands, includeDefaultSlashSkills, onSlashCommand, plusMenuMode, voiceEnabled, autoFocus, mode, defaultMode, onModeChange, toolbarSlot, disabled, isReferenceTarget, submissionDisabled, onDisabledClick, placeholder, initialText, initialTextKey, layoutVariant, availableModels, modelListLoading, selectedModel, selectedEngine, selectedEffort, onConnectProvider, onConnectLocalRuntime, imageModelMenu, onModelChange, onEffortChange, availableAgents, selectedAgent, agentOnly, onAgentChange, onModelSelectorOpenChange, modelStatusChecksEnabled, requireAgentEngine, showMissingApiKeySetup, attachmentsEnabled, onAttachmentRequest, contextButtonTooltipDisabled, onTextChange, composerRef: hostComposerRef, contextItems, onRemoveContextItem, extraActionButton, onSubmit: onSubmitOverride, onSubmissionPendingChange, onAttachmentError, interceptBuildRequestsForBuilder, planModeDisabled, planModeDisabledReason, stopButton, onInspectContextItem, onRetryContextItem, contextMenuItems, attachmentAdapter, inlineTextAttachments, beforeSend, }: AgentKitComposerProps): import("react").JSX.Element;
++export declare function AgentKitComposer({ threadId: requestedThreadId, className, announcePendingSubmission, queueWhileRunning, showModelSelector, slashCommands, slashSkills, includeDefaultSlashCommands, includeDefaultSlashSkills, onSlashCommand, plusMenuMode, voiceEnabled, showModeSelector, autoFocus, mode, defaultMode, onModeChange, toolbarSlot, disabled, isReferenceTarget, submissionDisabled, onDisabledClick, placeholder, initialText, initialTextKey, layoutVariant, availableModels, modelListLoading, selectedModel, selectedEngine, selectedEffort, onConnectProvider, onConnectLocalRuntime, imageModelMenu, onModelChange, onEffortChange, availableAgents, selectedAgent, agentOnly, onAgentChange, onModelSelectorOpenChange, modelStatusChecksEnabled, requireAgentEngine, showMissingApiKeySetup, attachmentsEnabled, onAttachmentRequest, contextButtonTooltipDisabled, onTextChange, composerRef: hostComposerRef, contextItems, onRemoveContextItem, extraActionButton, onSubmit: onSubmitOverride, onSubmissionPendingChange, onAttachmentError, interceptBuildRequestsForBuilder, planModeDisabled, planModeDisabledReason, stopButton, onInspectContextItem, onRetryContextItem, contextMenuItems, attachmentAdapter, inlineTextAttachments, beforeSend, }: AgentKitComposerProps): import("react").JSX.Element;
+ export interface AgentKitChatProps {
+     title?: ReactNode;
+     toolbar?: ReactNode;
+diff --git a/dist/app/agentkit/react/components.js b/dist/app/agentkit/react/components.js
+index bc64e4295c65018e18bbab91a20c5bf37a6950a6..aed55df5ac40730fd8578023821f240952ca5871 100644
+--- a/dist/app/agentkit/react/components.js
++++ b/dist/app/agentkit/react/components.js
+@@ -136,12 +136,28 @@ export function safeAgentHref(href) {
+         throw error;
+     }
+ }
++/** Factory patch: a link to another http(s) origin opens in a new tab, as the chat markdown renderer's links do. */
++function agentLinkTargetProps(href) {
++    if (!href || typeof window === "undefined")
++        return {};
++    try {
++        const url = new URL(href, window.location.href);
++        return (url.protocol === "http:" || url.protocol === "https:") &&
++            url.origin !== window.location.origin
++            ? { target: "_blank", rel: "noopener noreferrer" }
++            : {};
++    }
++    catch {
++        // coercion-ok: malformed links remain in the current tab.
++        return {};
++    }
++}
+ const AgentMarkdownBlock = memo(function AgentMarkdownBlock({ text, }) {
+     const safeText = escapeIncompleteStrongMarkdown(text);
+     return (_jsx(ReactMarkdown, { skipHtml: true, remarkPlugins: [remarkGfm], components: {
+             a: ({ children, href }) => {
+                 const safeHref = safeAgentHref(href);
+-                return safeHref ? (_jsx("a", { href: safeHref, children: children })) : (_jsx("span", { children: children }));
++                return safeHref ? (_jsx("a", { href: safeHref, ...agentLinkTargetProps(safeHref), children: children })) : (_jsx("span", { children: children }));
+             },
+         }, children: safeText }));
+ });
+@@ -1395,14 +1411,14 @@ export function AgentMessagePartView({ value: part, threadId, active = false, re
+             if (Renderer)
+                 return _jsx(Renderer, { value: part, threadId: threadId });
+             const href = safeAgentHref(part.url);
+-            return href ? _jsx("a", { href: href, children: part.title }) : _jsx("span", { children: part.title });
++            return href ? _jsx("a", { href: href, ...agentLinkTargetProps(href), children: part.title }) : _jsx("span", { children: part.title });
+         }
+         case "annotation": {
+             const Renderer = slots.annotation;
+             if (Renderer)
+                 return _jsx(Renderer, { value: part, threadId: threadId });
+             const href = safeAgentHref(part.annotation.url);
+-            return href ? (_jsx("a", { href: href, children: part.annotation.label })) : (_jsx("span", { children: part.annotation.label }));
++            return href ? (_jsx("a", { href: href, ...agentLinkTargetProps(href), children: part.annotation.label })) : (_jsx("span", { children: part.annotation.label }));
+         }
+         case "file": {
+             const Renderer = slots.file;
+@@ -1978,7 +1994,7 @@ export function AgentConnectionErrorView({ error, threadId, recover, recovering,
+ function hasActiveRuns(thread) {
+     return hasActiveAgentRuns(thread);
+ }
+-export function AgentKitComposer({ threadId: requestedThreadId, className, announcePendingSubmission = true, queueWhileRunning = true, showModelSelector = true, slashCommands, slashSkills, includeDefaultSlashCommands, includeDefaultSlashSkills, onSlashCommand, plusMenuMode, voiceEnabled = false, autoFocus = true, mode, defaultMode = "act", onModeChange, toolbarSlot, disabled, isReferenceTarget, submissionDisabled, onDisabledClick, placeholder, initialText, initialTextKey, layoutVariant, availableModels, modelListLoading, selectedModel, selectedEngine, selectedEffort, onConnectProvider, onConnectLocalRuntime, imageModelMenu, onModelChange, onEffortChange, availableAgents, selectedAgent, agentOnly, onAgentChange, onModelSelectorOpenChange, modelStatusChecksEnabled, requireAgentEngine = false, showMissingApiKeySetup, attachmentsEnabled, onAttachmentRequest, contextButtonTooltipDisabled, onTextChange, composerRef: hostComposerRef, contextItems, onRemoveContextItem, extraActionButton, onSubmit: onSubmitOverride, onSubmissionPendingChange, onAttachmentError, interceptBuildRequestsForBuilder, planModeDisabled, planModeDisabledReason, stopButton, onInspectContextItem, onRetryContextItem, contextMenuItems, attachmentAdapter, inlineTextAttachments, beforeSend, }) {
++export function AgentKitComposer({ threadId: requestedThreadId, className, announcePendingSubmission = true, queueWhileRunning = true, showModelSelector = true, slashCommands, slashSkills, includeDefaultSlashCommands, includeDefaultSlashSkills, onSlashCommand, plusMenuMode, voiceEnabled = false, showModeSelector = true, autoFocus = true, mode, defaultMode = "act", onModeChange, toolbarSlot, disabled, isReferenceTarget, submissionDisabled, onDisabledClick, placeholder, initialText, initialTextKey, layoutVariant, availableModels, modelListLoading, selectedModel, selectedEngine, selectedEffort, onConnectProvider, onConnectLocalRuntime, imageModelMenu, onModelChange, onEffortChange, availableAgents, selectedAgent, agentOnly, onAgentChange, onModelSelectorOpenChange, modelStatusChecksEnabled, requireAgentEngine = false, showMissingApiKeySetup, attachmentsEnabled, onAttachmentRequest, contextButtonTooltipDisabled, onTextChange, composerRef: hostComposerRef, contextItems, onRemoveContextItem, extraActionButton, onSubmit: onSubmitOverride, onSubmissionPendingChange, onAttachmentError, interceptBuildRequestsForBuilder, planModeDisabled, planModeDisabledReason, stopButton, onInspectContextItem, onRetryContextItem, contextMenuItems, attachmentAdapter, inlineTextAttachments, beforeSend, }) {
+     const { threadId: contextThreadId, controller, labels, onThreadForked, registerComposerFocus, slots, } = useAgentKit();
+     const editContext = useContext(AgentMessageEditContext);
+     const editingMessage = editContext?.message ?? null;
+@@ -2364,7 +2380,7 @@ export function AgentKitComposer({ threadId: requestedThreadId, className, annou
+                     const next = thread.queuedMessages[0];
+                     if (next)
+                         steerQueued?.(next);
+-                }, showModelSelector: showModelSelector && canSelectModel, availableModels: availableModels, modelListLoading: modelListLoading, selectedModel: selectedModel, selectedEngine: selectedEngine, selectedEffort: selectedEffort, onModelChange: onModelChange, onEffortChange: onEffortChange, availableAgents: availableAgents, selectedAgent: selectedAgent, agentOnly: agentOnly, onAgentChange: onAgentChange, onModelSelectorOpenChange: onModelSelectorOpenChange, modelStatusChecksEnabled: modelStatusChecksEnabled, requireAgentEngine: requireAgentEngine, showMissingApiKeySetup: showMissingApiKeySetup, layoutVariant: layoutVariant, toolbarSlot: composerToolbarSlot, initialText: composerInitialText, initialTextKey: composerInitialTextKey, onTextChange: onTextChange, extraActionButton: extraActionButton, sendButtonDisabled: submissionPending, onSubmissionPendingChange: handleSubmissionPendingChange, getSubmitFailureDraftScope: getSubmitFailureDraftScope, clearOnSubmitImmediately: true, onAttachmentError: reportAttachmentError, interceptBuildRequestsForBuilder: interceptBuildRequestsForBuilder, planModeDisabled: planModeDisabled, planModeDisabledReason: planModeDisabledReason, stopButton: stopButton, attachmentsEnabled: canUpload, onAttachmentRequest: onAttachmentRequest, contextButtonTooltipDisabled: contextButtonTooltipDisabled, slashCommands: slashCommands, slashSkills: slashSkills, includeDefaultSlashCommands: includeDefaultSlashCommands ?? false, includeDefaultSlashSkills: includeDefaultSlashSkills ?? false, onSlashCommand: onSlashCommand, plusMenuMode: plusMenuMode ?? "full", voiceEnabled: voiceEnabled, execMode: executionMode === "plan" ? "plan" : "build", onExecModeChange: (nextMode) => {
++                }, showModelSelector: showModelSelector && canSelectModel, availableModels: availableModels, modelListLoading: modelListLoading, selectedModel: selectedModel, selectedEngine: selectedEngine, selectedEffort: selectedEffort, onModelChange: onModelChange, onEffortChange: onEffortChange, availableAgents: availableAgents, selectedAgent: selectedAgent, agentOnly: agentOnly, onAgentChange: onAgentChange, onModelSelectorOpenChange: onModelSelectorOpenChange, modelStatusChecksEnabled: modelStatusChecksEnabled, requireAgentEngine: requireAgentEngine, showMissingApiKeySetup: showMissingApiKeySetup, layoutVariant: layoutVariant, toolbarSlot: composerToolbarSlot, initialText: composerInitialText, initialTextKey: composerInitialTextKey, onTextChange: onTextChange, extraActionButton: extraActionButton, sendButtonDisabled: submissionPending, onSubmissionPendingChange: handleSubmissionPendingChange, getSubmitFailureDraftScope: getSubmitFailureDraftScope, clearOnSubmitImmediately: true, onAttachmentError: reportAttachmentError, interceptBuildRequestsForBuilder: interceptBuildRequestsForBuilder, planModeDisabled: planModeDisabled, planModeDisabledReason: planModeDisabledReason, stopButton: stopButton, attachmentsEnabled: canUpload, onAttachmentRequest: onAttachmentRequest, contextButtonTooltipDisabled: contextButtonTooltipDisabled, slashCommands: slashCommands, slashSkills: slashSkills, includeDefaultSlashCommands: includeDefaultSlashCommands ?? false, includeDefaultSlashSkills: includeDefaultSlashSkills ?? false, onSlashCommand: onSlashCommand, plusMenuMode: plusMenuMode ?? "full", voiceEnabled: voiceEnabled, execMode: executionMode === "plan" ? "plan" : "build", onExecModeChange: showModeSelector === false ? undefined : (nextMode) => {
+                     const next = nextMode === "plan" ? "plan" : "act";
+                     if (mode === undefined)
+                         setUncontrolledMode(next);
+diff --git a/dist/app/chat/AgentKitAssistantChat.d.ts b/dist/app/chat/AgentKitAssistantChat.d.ts
+index 165e910903425ea7fe861b0d0a3b07f2c8e1f547..539439420d3cedc494ea8ac5d355b21b1a09b710 100644
+--- a/dist/app/chat/AgentKitAssistantChat.d.ts
++++ b/dist/app/chat/AgentKitAssistantChat.d.ts
+@@ -1,7 +1,7 @@
+ import type { AgentMessage, AgentRequestAttachment, FilePart } from "@agent-native/agentkit/protocol";
+ import { type PromptComposerSubmitOptions, type Reference, type AgentSuggestionInput } from "@agent-native/toolkit/composer";
+ import React from "react";
+-import { type AgentKitBranchNavigation } from "../agentkit/react/index.js";
++import { type AgentKitBranchNavigation, type AgentKitSlots } from "../agentkit/react/index.js";
+ import type { AssistantChatHandle, AssistantChatProps, AssistantChatSendOptions } from "./chat/surface-types.js";
+ export interface AgentKitAssistantChatProps extends AssistantChatProps {
+     /** Reference routing follows the selected conversation even when chat is hidden. */
+@@ -9,6 +9,10 @@ export interface AgentKitAssistantChatProps extends AssistantChatProps {
+     /** Called after AgentKit creates a fork so the host can add and activate a tab. */
+     onForkedThread?: (threadId: string) => void;
+     branchNavigation?: AgentKitBranchNavigation;
++    /** Factory patch: renders this chat's approval requests in place of the stock card. */
++    approvalSlot?: AgentKitSlots["approval"];
++    /** Factory patch: `false` hides the Connect card guessed from a finished reply's wording. */
++    responseConnectionSuggestions?: boolean;
+     /**
+      * @deprecated Removed in Core 0.194.0. Pass `runtime` or `createTransport`.
+      * @see https://github.com/BuilderIO/agent-native/blob/main/packages/core/docs/migrations/agentkit-chat.md
+diff --git a/dist/app/chat/AgentKitAssistantChat.js b/dist/app/chat/AgentKitAssistantChat.js
+index 3374d0f9115f2eed0917100b672fe1793dc312ab..2d269dff5ea200f25a0aaf44561862d2cfe2203f 100644
+--- a/dist/app/chat/AgentKitAssistantChat.js
++++ b/dist/app/chat/AgentKitAssistantChat.js
+@@ -1172,6 +1172,9 @@ export const AgentKitAssistantChat = forwardRef(function AgentKitAssistantChat(p
+     const scopeRef = useRef(props.contextScope);
+     const isolateHistoryByScopeRef = useRef(props.isolateHistoryByScope);
+     const createTransportRef = useRef(props.createTransport);
++    // Factory patch: a host's own upload route (`hostUploads`) replaces the framework's file upload.
++    const hostUploadsRef = useRef(props.hostUploads);
++    hostUploadsRef.current = props.hostUploads;
+     const injectedRuntimeRef = useRef(props.runtime);
+     const adapterReloadKeyRef = useRef(props.adapterReloadKey);
+     transportThreadIdRef.current = threadId;
+@@ -1193,13 +1196,17 @@ export const AgentKitAssistantChat = forwardRef(function AgentKitAssistantChat(p
+     autoContinueLabelRef.current = t("agentChat.status.resuming");
+     const transport = useMemo(() => {
+         const operations = {
+-            createUpload: async () => ({
++            createUpload: async () => hostUploadsRef.current
++                ? hostUploadsRef.current.createUpload()
++                : {
+                 uploadId: createAgentUploadId(),
+                 method: "POST",
+                 url: agentNativePath("/_agent-native/file-upload"),
+                 fields: {},
+-            }),
++            },
+             completeUpload: async ({ uploadId }) => {
++                if (hostUploadsRef.current)
++                    return hostUploadsRef.current.completeUpload({ uploadId });
+                 const uploaded = uploadedFilesRef.current.get(uploadId);
+                 if (!uploaded) {
+                     throw new Error(`Upload ${uploadId} did not complete.`);
+@@ -1358,12 +1365,16 @@ export const AgentKitAssistantChat = forwardRef(function AgentKitAssistantChat(p
+         null, [transport]);
+     const loadRunUsage = useCallback(({ runId, signal }) => callAction("get-usage-run", { runId, scope: "me" }, { method: "GET", signal }), []);
+     const history = props.chatHistory;
++    // Factory patch: a host's approval card replaces the stock one for this chat only.
++    const slots = useMemo(() => props.approvalSlot
++        ? { ...agentKitSlots, approval: props.approvalSlot }
++        : agentKitSlots, [props.approvalSlot]);
+     return (_jsx(ThinkingDisplayProvider, { value: props.thinkingDisplay, children: _jsx(CoreComposerRuntimeProvider, { children: _jsx(CoreAgentKitRoot, { transport: transport, clientOptions: {
+                     transportOwnership: "owned",
+                     retainActiveRunsOnThreadRelease: true,
+                     onIntegrityReport: reportIntegrity,
+-                    upload,
+-                }, threadId: threadId, load: agentKitLoad, onLoadError: onThreadRestoreLoadError, slots: agentKitSlots, registry: agentKitRegistry, labels: labels, branchNavigation: props.branchNavigation, loadRunUsage: loadRunUsage, buildFeedbackReport: formatFeedbackReport, onThreadForked: (thread) => props.onForkedThread?.(thread.id), onCopyMessage: ({ text }) => {
++                    upload: props.hostUploads?.upload ?? upload,
++                }, threadId: threadId, load: agentKitLoad, onLoadError: onThreadRestoreLoadError, slots: slots, registry: agentKitRegistry, labels: labels, branchNavigation: props.branchNavigation, loadRunUsage: loadRunUsage, buildFeedbackReport: formatFeedbackReport, onThreadForked: (thread) => props.onForkedThread?.(thread.id), onCopyMessage: ({ text }) => {
+                     const html = renderMarkdownToClipboardHtml(text);
+                     return html === null ? false : writeClipboardText(text, { html });
+                 }, onClientEffect: (effect) => {
+@@ -1418,9 +1429,14 @@ const AgentKitAssistantChatBody = forwardRef(function AgentKitAssistantChatBody(
+     const retryModelList = modelListUnavailable
+         ? props.onRetryModelList
+         : retryProviderStatus;
+-    const fileUploadStatus = useFileUploadStatus(props.isActiveComposer !== false);
+-    const fileStorageConfigured = fileUploadStatus.data?.configured === true && !fileUploadStatus.isError;
+-    const fileStorageMissing = fileUploadStatus.data?.configured === false && !fileUploadStatus.isError;
++    const hostUploads = props.hostUploads !== undefined;
++    const fileUploadStatus = useFileUploadStatus(props.isActiveComposer !== false && !hostUploads);
++    // Factory patch: with the host's upload route the framework's file storage is never asked for.
++    const fileStorageConfigured = hostUploads ||
++        (fileUploadStatus.data?.configured === true && !fileUploadStatus.isError);
++    const fileStorageMissing = !hostUploads &&
++        fileUploadStatus.data?.configured === false &&
++        !fileUploadStatus.isError;
+     const retryFileStorageStatus = useCallback(() => {
+         void fileUploadStatus.refetch();
+     }, [fileUploadStatus.refetch]);
+@@ -1745,7 +1761,12 @@ const AgentKitAssistantChatBody = forwardRef(function AgentKitAssistantChatBody(
+                     if (!shouldRetryCompletionSnapshot &&
+                         !threadSaveRetryRef.current.failureReported) {
+                         threadSaveRetryRef.current.failureReported = true;
+-                        toast.error(t("agentChat.common.saveFailed"));
++                        // Factory patch: a closing chat's final save runs after its client is
++                        // disposed, so it fails without a request; log it, never toast it.
++                        if (isUnmountingRef.current)
++                            console.warn("The closing chat's final thread snapshot was not saved.");
++                        else
++                            toast.error(t("agentChat.common.saveFailed"));
+                     }
+                     if (shouldRetryCompletionSnapshot) {
+                         completionRetry.pending = false;
+@@ -2391,6 +2412,7 @@ const AgentKitAssistantChatBody = forwardRef(function AgentKitAssistantChatBody(
+                     storageConfigured: fileStorageConfigured,
+                     storageUnavailableMessage: t("onboarding.fileStorage.title"),
+                     fileTooLargeMessage: uploadTooLargeMessage(t),
++                    hostUploads: props.hostUploads !== undefined,
+                 });
+             const fileParts = uploadedAttachments.fileParts;
+             let requestAttachments = normalizeRequestAttachmentReferences(options.deferredRequestAttachments ??
+@@ -2618,6 +2640,7 @@ const AgentKitAssistantChatBody = forwardRef(function AgentKitAssistantChatBody(
+                             storageConfigured: fileStorageConfigured,
+                             storageUnavailableMessage: t("onboarding.fileStorage.title"),
+                             fileTooLargeMessage: uploadTooLargeMessage(t),
++                            hostUploads: props.hostUploads !== undefined,
+                         });
+                     const fileParts = await durableFileParts(control, uploadedAttachments.fileParts, {
+                         storageConfigured: fileStorageConfigured,
+@@ -3888,8 +3911,8 @@ function AgentKitComposerSurface({ threadId, props, composerContext, canChat, se
+                             isRunning,
+                             thread,
+                             t,
+-                        }), onConnectProvider: props.onConnectProvider, onConnectLocalRuntime: props.onConnectLocalRuntime, imageModelMenu: props.imageModelMenu, voiceEnabled: true, toolbarSlot: _jsxs(_Fragment, { children: [props.selectedEngine === CHATGPT_SUBSCRIPTION_ENGINE_NAME ? (_jsxs("span", { className: "inline-flex items-center gap-2 text-[11px] text-muted-foreground", children: [_jsx("span", { children: t("agentChat.composer.chatgptPlanUsing") }), _jsx("a", { href: "https://chatgpt.com/settings/usage", target: "_blank", rel: "noreferrer", className: "font-medium text-foreground underline-offset-2 hover:underline", children: t("agentChat.composer.chatgptManageUsage") })] })) : null, props.composerToolbarSlot] }), extraActionButton: props.composerExtraActionButton, includeDefaultSlashCommands: true, includeDefaultSlashSkills: true, onSlashCommand: props.onSlashCommand, modelStatusChecksEnabled: props.showModelSelector !== false &&
+-                            props.availableModels === undefined, attachmentsEnabled: fileStorageConfigured, onAttachmentRequest: requestFileStorage, contextButtonTooltipDisabled: fileStoragePromptOpen, onAttachmentError: setComposerError, onSubmit: submitComposer, composerRef: composerRef, stopButton: isRunning ? (_jsx("button", { type: "button", onClick: () => {
++                        }), onConnectProvider: props.onConnectProvider, onConnectLocalRuntime: props.onConnectLocalRuntime, imageModelMenu: props.imageModelMenu, voiceEnabled: props.voiceEnabled !== false, showModeSelector: props.showModeSelector, toolbarSlot: _jsxs(_Fragment, { children: [props.selectedEngine === CHATGPT_SUBSCRIPTION_ENGINE_NAME ? (_jsxs("span", { className: "inline-flex items-center gap-2 text-[11px] text-muted-foreground", children: [_jsx("span", { children: t("agentChat.composer.chatgptPlanUsing") }), _jsx("a", { href: "https://chatgpt.com/settings/usage", target: "_blank", rel: "noreferrer", className: "font-medium text-foreground underline-offset-2 hover:underline", children: t("agentChat.composer.chatgptManageUsage") })] })) : null, props.composerToolbarSlot] }), extraActionButton: props.composerExtraActionButton, includeDefaultSlashCommands: true, includeDefaultSlashSkills: true, onSlashCommand: props.onSlashCommand, modelStatusChecksEnabled: props.showModelSelector !== false &&
++                            props.availableModels === undefined, attachmentsEnabled: fileStorageConfigured, onAttachmentRequest: props.hostUploads ? undefined : requestFileStorage, attachmentAdapter: props.hostUploads?.attachmentAdapter, inlineTextAttachments: props.hostUploads?.inlineTextAttachments, contextButtonTooltipDisabled: fileStoragePromptOpen, onAttachmentError: setComposerError, onSubmit: submitComposer, composerRef: composerRef, stopButton: isRunning ? (_jsx("button", { type: "button", onClick: () => {
+                                 setComposerError(null);
+                                 void (async () => {
+                                     if (props.onStop && (await props.onStop()) === false)
+@@ -3954,7 +3977,10 @@ function AgentKitMessageSupplement(props) {
+         .filter((part) => part.type === "text")
+         .map((part) => (part.type === "text" ? part.text : ""))
+         .join("\n");
+-    const integration = value.role === "assistant" &&
++    // Factory patch: a host may turn off the Connect card guessed from a reply's wording.
++    const surface = useAgentKitSurface();
++    const integration = surface.props.responseConnectionSuggestions !== false &&
++        value.role === "assistant" &&
+         value.status === "complete" &&
+         !hasActiveAgentRuns(thread)
+         ? findMcpConnectionSuggestionIntegration({
+@@ -4853,7 +4879,9 @@ async function uploadAgentChatAttachments(control, attachments, files, options)
+     const sourceOf = (file) => sourceByFile.get(file) ?? file;
+     const optimizedImages = new Map();
+     for (const file of pending) {
++        // Factory patch: a host's upload route takes an image whole, once; no resized inline copy.
+         if (!file.type.startsWith("image/") ||
++            options.hostUploads ||
+             (options.storageConfigured &&
+                 file.size <= AGENT_PROMPT_MAX_INLINE_IMAGE_BYTES)) {
+             continue;
+diff --git a/dist/app/chat/AgentPanel.d.ts b/dist/app/chat/AgentPanel.d.ts
+index 2494dfd0b989795ae54d117a572d6ed6a819bc4d..a3a9ff6f7cd23a79995a5ff3567f57ec870693cd 100644
+--- a/dist/app/chat/AgentPanel.d.ts
++++ b/dist/app/chat/AgentPanel.d.ts
+@@ -6,6 +6,7 @@ export { AgentSidebar, AgentToggleButton, focusAgentChat, preloadAgentChatSurfac
+ export type { AgentSidebarProps } from "./AgentSidebar.js";
+ import { type BuilderConnectTransport } from "../settings/index.js";
+ import type { AssistantChatProps } from "./chat/surface-types.js";
++import type { AgentKitAssistantChatProps } from "./AgentKitAssistantChat.js";
+ /**
+  * The section an `agent-panel:open-settings` request names. Callers that set
+  * the hash and dispatch no section (run recovery's `#agent-limits`, the
+@@ -75,6 +76,16 @@ export interface AgentPanelCodeAccess {
+     unavailableComposerPlaceholder?: string;
+ }
+ export interface AgentPanelProps extends Omit<AssistantChatProps, "onSwitchToCli"> {
++    /** Factory patch: renders the chat's approval requests in place of the stock card. */
++    approvalSlot?: AgentKitAssistantChatProps["approvalSlot"];
++    /** Factory patch: `false` hides the Connect card guessed from a finished reply's wording. */
++    responseConnectionSuggestions?: AgentKitAssistantChatProps["responseConnectionSuggestions"];
++    /** Factory patch: one conversation in the sidebar; its header is `headerSlot`, + and × only. */
++    singleChat?: MultiTabAssistantChatProps["singleChat"];
++    /** Factory patch: a single-chat sidebar's header content, in place of its tabs. */
++    headerSlot?: React.ReactNode;
++    /** Factory patch: asked before + replaces a single chat that has messages. */
++    confirmNewChat?: MultiTabAssistantChatProps["confirmNewChat"];
+     onReadyChange?: (ready: boolean) => void;
+     defaultMode?: "chat" | "cli";
+     onReferenceTargetChange?: MultiTabAssistantChatProps["onReferenceTargetChange"];
+diff --git a/dist/app/chat/AgentPanel.js b/dist/app/chat/AgentPanel.js
+index ea26532b8bc7635dae837427e8533083be4c3a44..facb023b0163673283a4b7a38f17ff49ce49a126 100644
+--- a/dist/app/chat/AgentPanel.js
++++ b/dist/app/chat/AgentPanel.js
+@@ -347,7 +347,7 @@ function CodeAccessUnavailablePanel({ title, description, ctaLabel, ctaHref, sec
+         : null;
+     return (_jsxs("div", { className: cn("rounded-lg border border-border bg-muted/35 text-center", compact ? "mx-3 mt-2 px-3 py-2.5" : "max-w-[300px] px-4 py-4"), children: [_jsx("div", { className: cn("mx-auto flex items-center justify-center rounded-full bg-background text-muted-foreground", compact ? "mb-2 h-8 w-8" : "mb-3 h-10 w-10"), children: _jsx(IconTerminal2, { className: compact ? "h-4 w-4" : "h-5 w-5" }) }), _jsx("p", { className: "text-sm font-medium text-foreground", children: title }), _jsx("p", { className: cn("mt-1 text-muted-foreground", compact ? "text-[11px] leading-snug" : "text-xs leading-relaxed"), children: description }), _jsxs("div", { className: "mt-3 flex flex-wrap items-center justify-center gap-2", children: [ctaHref ? (_jsxs("a", { href: ctaHref, target: "_blank", rel: "noreferrer", className: "inline-flex items-center gap-1.5 rounded-md bg-foreground px-3 py-1.5 text-xs font-medium text-background hover:opacity-90", children: [ctaLabel, _jsx(IconExternalLink, { className: "h-3 w-3" })] })) : null, secondaryHref ? (_jsxs("a", { href: secondaryHref, target: "_blank", rel: "noreferrer", className: "inline-flex items-center gap-1.5 rounded-md border border-border bg-background px-3 py-1.5 text-xs font-medium text-foreground hover:bg-accent", children: [secondaryCtaLabel, _jsx(IconExternalLink, { className: "h-3 w-3" })] })) : (_jsx(BuilderConnectPopover, { flow: builderFlow, children: _jsx("button", { type: "button", className: "inline-flex items-center gap-1.5 rounded-md border border-border bg-background px-3 py-1.5 text-xs font-medium text-foreground hover:bg-accent", children: secondaryCtaLabel }) }))] })] }));
+ }
+-function AgentPanelInner({ onReadyChange, onReferenceTargetChange, onNavigationChange, onTabsClosed, onTabsClosing, defaultMode = "chat", className, style, apiUrl, emptyStateText, emptyStateAddon, emptyStateFooter, onMessageCountChange, suggestions, dynamicSuggestions, showHeader = true, onCollapse, showCollapseButton = true, isFullscreen, onToggleFullscreen, onFullViewRequest, onSnapTo75Percent, isWideDrawer, onExitWideDrawer, onOpenSettings, onNewCliTab, onNewUiTab, renderCliTab, newTabMode = "ui", newCliTabLabel, newUiTabLabel, storageKey, restoreActiveThread = true, scope, isolateHistoryByScope = false, showScopeBadge, browserTabId, threadUrlSync, chatNotice, showTabBar = true, showPageNewChatButton = false, showPageHeader = false, showPageHeaderWhenEmpty = false, pageHeaderLeadingSlot, pageToolbarSlot, onPageHeaderVisibilityChange, chatOnly = false, agentPageHref, codeAccess, builderConnectTransport, ...assistantChatProps }) {
++function AgentPanelInner({ onReadyChange, onReferenceTargetChange, onNavigationChange, onTabsClosed, onTabsClosing, defaultMode = "chat", className, style, apiUrl, emptyStateText, emptyStateAddon, emptyStateFooter, onMessageCountChange, suggestions, dynamicSuggestions, showHeader = true, onCollapse, showCollapseButton = true, isFullscreen, onToggleFullscreen, onFullViewRequest, onSnapTo75Percent, isWideDrawer, onExitWideDrawer, onOpenSettings, onNewCliTab, onNewUiTab, renderCliTab, newTabMode = "ui", newCliTabLabel, newUiTabLabel, storageKey, restoreActiveThread = true, scope, isolateHistoryByScope = false, showScopeBadge, browserTabId, threadUrlSync, chatNotice, showTabBar = true, showPageNewChatButton = false, showPageHeader = false, showPageHeaderWhenEmpty = false, pageHeaderLeadingSlot, pageToolbarSlot, onPageHeaderVisibilityChange, chatOnly = false, agentPageHref, codeAccess, builderConnectTransport, headerSlot, ...assistantChatProps }) {
+     const t = useT();
+     const location = useLocation();
+     const mounted = useClientOnly();
+@@ -783,7 +783,12 @@ function AgentPanelInner({ onReadyChange, onReferenceTargetChange, onNavigationC
+         scrollActiveTabIntoView(el);
+     }, [scrollActiveTabIntoView]);
+     useEffect(() => () => activeTabResizeObserverRef.current?.disconnect(), []);
+-    const renderChatHeader = useCallback(({ tabs, activeTabId, activeTabMessageCount, setActiveTabId, addTab, clearActiveTab, closeTab, closeOtherTabs, closeAllTabs, showHistory, toggleHistory, }) => {
++    const renderChatHeader = useCallback(({ tabs, activeTabId, activeTabMessageCount, setActiveTabId, addTab, clearActiveTab, closeTab, closeOtherTabs, closeAllTabs, showHistory, toggleHistory, requestNewChat, }) => {
++        // Factory patch: a single-chat sidebar's header is the host's slot, then + and × only:
++        // no tabs, no tab bar and no panel menu.
++        if (assistantChatProps.singleChat && onCollapse) {
++            return (_jsx("div", { className: "agent-sidebar-chat-header flex flex-col shrink-0", "data-agent-sidebar-chat-header": "", "data-agent-sidebar-single-chat": "", children: _jsxs("div", { className: AGENT_PANEL_HEADER_CLASS, style: AGENT_PANEL_HEADER_STYLE, children: [_jsx("div", { className: "flex min-w-0 flex-1 items-center gap-1 overflow-hidden", children: headerSlot }), _jsxs("div", { className: "flex items-center gap-0.5", children: [_jsx(IconTooltip, { content: t("agentPanel.newChat"), children: _jsx("button", { type: "button", onClick: requestNewChat, "aria-label": t("agentPanel.newChat"), className: "flex h-6 w-6 items-center justify-center rounded text-muted-foreground hover:text-foreground hover:bg-accent/50", children: _jsx(IconPlus, { size: 14 }) }) }), showCollapseButton && (_jsx(IconTooltip, { content: t("agentPanel.collapseSidebar"), children: _jsx("button", { type: "button", onClick: onCollapse, "aria-label": t("agentPanel.collapseSidebar"), className: "flex h-6 w-6 items-center justify-center rounded text-muted-foreground hover:text-foreground hover:bg-accent/50", children: _jsx(IconX, { size: 14 }) }) }))] })] }) }));
++        }
+         const { activeTab, childTabs, focusParentId, hasSubTabs, mainTabs } = getAgentPanelChatTabGroups(tabs, activeTabId);
+         const showSidebarChatTabs = Boolean(onCollapse) &&
+             mode === "chat" &&
+@@ -959,6 +964,9 @@ function AgentPanelInner({ onReadyChange, onReferenceTargetChange, onNavigationC
+         renderCliTab,
+         switchMode,
+         t,
++        assistantChatProps.singleChat,
++        headerSlot,
++        showCollapseButton,
+     ]);
+     return (_jsxs(ThinkingDisplayProvider, { value: assistantChatProps.thinkingDisplay, children: [_jsx(AgentPanelSettingsNavigation, { onOpenSettings: onOpenSettings, onReadyChange: setSettingsCommandsReady }), _jsxs("div", { className: cn("agent-panel-root agent-kit-density flex flex-1 flex-col min-h-0 min-w-0 h-full antialiased", className), style: {
+                     ...AGENT_PANEL_ROOT_STYLE,
+diff --git a/dist/app/chat/AgentSidebar.d.ts b/dist/app/chat/AgentSidebar.d.ts
+index dba8463d2b59a046a26c0ca60cae785b6dd6ae20..405223121c95d810ca850d42f015c6c1f0bd93e5 100644
+--- a/dist/app/chat/AgentSidebar.d.ts
++++ b/dist/app/chat/AgentSidebar.d.ts
+@@ -3,6 +3,7 @@ import type { BuilderConnectTransport } from "../settings/index.js";
+ import type { AgentChatSurfaceKind } from "./chat/surface-types.js";
+ import type { AssistantChatProps } from "./chat/surface-types.js";
+ import type { MultiTabAssistantChatProps } from "./MultiTabAssistantChat.js";
++import type { AgentPanelProps } from "./AgentPanel.js";
+ import "@agent-native/core/client/mcp-app-host";
+ export declare function preloadAgentChatSurface(): Promise<void>;
+ export interface AgentSidebarProps {
+@@ -84,8 +85,24 @@ export interface AgentSidebarProps {
+     thinkingDisplay?: AssistantChatProps["thinkingDisplay"];
+     showModelSelector?: AssistantChatProps["showModelSelector"];
+     chatOnly?: boolean;
++    /** Factory patch: renders the sidebar chat's approval requests in place of the stock card. */
++    approvalSlot?: AgentPanelProps["approvalSlot"];
++    /** Factory patch: `false` hides the Connect card guessed from a finished reply's wording. */
++    responseConnectionSuggestions?: AgentPanelProps["responseConnectionSuggestions"];
++    /** Factory patch: one conversation; opening the panel starts a fresh one. */
++    singleChat?: AgentPanelProps["singleChat"];
++    /** Factory patch: a single-chat sidebar's header content, in place of its tabs. */
++    headerSlot?: AgentPanelProps["headerSlot"];
++    /** Factory patch: asked before + replaces a single chat that has messages. */
++    confirmNewChat?: AgentPanelProps["confirmNewChat"];
++    /** Factory patch: mention `refType`s the panel's @ menu leaves out; the page's composers keep them. */
++    hiddenMentionRefTypes?: readonly string[];
++    /** Factory patch: the composer's + menu, as on `AgentChatSurface`. */
++    plusMenuMode?: AgentPanelProps["plusMenuMode"];
++    /** Factory patch: the host's own upload route for the chat's attachments. */
++    hostUploads?: AgentPanelProps["hostUploads"];
+ }
+-export declare function AgentSidebar({ children, enabled, screenRefreshEnabled, screenRefreshOnlyWhenPanelActive, emptyStateText, defaultMode, suggestions, dynamicSuggestions, composerToolbarSlot, composerSlot, composerContextProvider, onComposerTextChange, imageModelMenu, availableAgents, availableModels, modelListLoading, selectedAgent, onAgentChange, onConnectLocalRuntime, onConnectProvider, builderConnectTransport, runtime, adapterReloadKey, threadFooterSlot, defaultSidebarWidth, sidebarWidth, position, forceOverlay, defaultOpen, disableChatShortcut, showCollapseButton, animateMobile, animateDesktop, chatViewTransition, chatViewTransitionHandoff, storageKey, openStorageKey, restoreActiveThread, apiUrl, agentChatSurface, desktopIdentityUnauthenticated, desktopIdentityAuthenticated, showTabBar, suppressInlineOpenApp, composerPlaceholder, showMissingApiKeySetup, setupCardOwner, showGuidedQuestions, openOnChatRunning, onFullscreenRequest, onOpenSettings, onNewCliTab, onNewUiTab, renderCliTab, newTabMode, newCliTabLabel, newUiTabLabel, scope, chatHistory, toggleScopeId, isolateHistoryByScope, showScopeBadge, browserTabId, threadUrlSync, agentPageHref, suppressFirstRunOnboarding, thinkingDisplay, showModelSelector, chatOnly, }: AgentSidebarProps): React.JSX.Element;
++export declare function AgentSidebar({ children, enabled, screenRefreshEnabled, screenRefreshOnlyWhenPanelActive, emptyStateText, defaultMode, suggestions, dynamicSuggestions, composerToolbarSlot, composerSlot, composerContextProvider, onComposerTextChange, imageModelMenu, availableAgents, availableModels, modelListLoading, selectedAgent, onAgentChange, onConnectLocalRuntime, onConnectProvider, builderConnectTransport, runtime, adapterReloadKey, threadFooterSlot, defaultSidebarWidth, sidebarWidth, position, forceOverlay, defaultOpen, disableChatShortcut, showCollapseButton, animateMobile, animateDesktop, chatViewTransition, chatViewTransitionHandoff, storageKey, openStorageKey, restoreActiveThread, apiUrl, agentChatSurface, desktopIdentityUnauthenticated, desktopIdentityAuthenticated, showTabBar, suppressInlineOpenApp, composerPlaceholder, showMissingApiKeySetup, setupCardOwner, showGuidedQuestions, openOnChatRunning, onFullscreenRequest, onOpenSettings, onNewCliTab, onNewUiTab, renderCliTab, newTabMode, newCliTabLabel, newUiTabLabel, scope, chatHistory, toggleScopeId, isolateHistoryByScope, showScopeBadge, browserTabId, threadUrlSync, agentPageHref, suppressFirstRunOnboarding, thinkingDisplay, showModelSelector, chatOnly, approvalSlot, responseConnectionSuggestions, singleChat, headerSlot, confirmNewChat, hiddenMentionRefTypes, plusMenuMode, hostUploads, }: AgentSidebarProps): React.JSX.Element;
+ export declare function focusAgentChat(): void;
+ export declare function AgentToggleButton({ className, icon, showWhenOpen, }: {
+     className?: string;
+diff --git a/dist/app/chat/AgentSidebar.js b/dist/app/chat/AgentSidebar.js
+index a59e73285e4929c1812bf0cd9c841e4c12c2d22d..3de5fbbd764adeea36b38385c098d5731f558054 100644
+--- a/dist/app/chat/AgentSidebar.js
++++ b/dist/app/chat/AgentSidebar.js
+@@ -17,7 +17,8 @@ import { cn } from "@agent-native/toolkit/utils";
+ import { IconLayoutSidebarRight } from "@tabler/icons-react";
+ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, lazy, Suspense, } from "react";
+ import { flushSync } from "react-dom";
+-import { setComposerReferenceEventTarget } from "../../composer/runtime-adapters.js";
++import { HiddenMentionRefTypesProvider, setComposerReferenceEventTarget, } from "../../composer/runtime-adapters.js";
++import { getAgentSidebarOpenPreferenceKey, getAgentSidebarUrlOpenOverride, } from "@agent-native/core/client/agent-sidebar-state";
+ import { Skeleton } from "../../ui/skeleton.js";
+ import { useFirstRunOnboardingGateOwnsSurface } from "../onboarding/first-run-startup-gate.js";
+ import { LazyChunkErrorBoundary } from "../shared/LazyChunkErrorBoundary.js";
+@@ -139,7 +140,7 @@ function postPerAppChatSidebarStateToEmbeddedFrames(open) {
+ function parentFrameTargetOrigin() {
+     return getFramePostMessageTargetOrigin() ?? window.location.origin;
+ }
+-export function AgentSidebar({ children, enabled = true, screenRefreshEnabled = true, screenRefreshOnlyWhenPanelActive, emptyStateText = "How can I help you?", defaultMode = "chat", suggestions, dynamicSuggestions, composerToolbarSlot, composerSlot, composerContextProvider, onComposerTextChange, imageModelMenu, availableAgents, availableModels, modelListLoading, selectedAgent, onAgentChange, onConnectLocalRuntime, onConnectProvider, builderConnectTransport, runtime, adapterReloadKey, threadFooterSlot, defaultSidebarWidth, sidebarWidth, position, forceOverlay = false, defaultOpen, disableChatShortcut = false, showCollapseButton = true, animateMobile = true, animateDesktop = true, chatViewTransition = false, chatViewTransitionHandoff = false, storageKey, openStorageKey, restoreActiveThread = true, apiUrl, agentChatSurface, desktopIdentityUnauthenticated, desktopIdentityAuthenticated, showTabBar = true, suppressInlineOpenApp, composerPlaceholder, showMissingApiKeySetup, setupCardOwner, showGuidedQuestions, openOnChatRunning = false, onFullscreenRequest, onOpenSettings, onNewCliTab, onNewUiTab, renderCliTab, newTabMode = "ui", newCliTabLabel, newUiTabLabel, scope, chatHistory, toggleScopeId, isolateHistoryByScope = false, showScopeBadge, browserTabId, threadUrlSync, agentPageHref, suppressFirstRunOnboarding = false, thinkingDisplay, showModelSelector, chatOnly = true, }) {
++export function AgentSidebar({ children, enabled = true, screenRefreshEnabled = true, screenRefreshOnlyWhenPanelActive, emptyStateText = "How can I help you?", defaultMode = "chat", suggestions, dynamicSuggestions, composerToolbarSlot, composerSlot, composerContextProvider, onComposerTextChange, imageModelMenu, availableAgents, availableModels, modelListLoading, selectedAgent, onAgentChange, onConnectLocalRuntime, onConnectProvider, builderConnectTransport, runtime, adapterReloadKey, threadFooterSlot, defaultSidebarWidth, sidebarWidth, position, forceOverlay = false, defaultOpen, disableChatShortcut = false, showCollapseButton = true, animateMobile = true, animateDesktop = true, chatViewTransition = false, chatViewTransitionHandoff = false, storageKey, openStorageKey, restoreActiveThread = true, apiUrl, agentChatSurface, desktopIdentityUnauthenticated, desktopIdentityAuthenticated, showTabBar = true, suppressInlineOpenApp, composerPlaceholder, showMissingApiKeySetup, setupCardOwner, showGuidedQuestions, openOnChatRunning = false, onFullscreenRequest, onOpenSettings, onNewCliTab, onNewUiTab, renderCliTab, newTabMode = "ui", newCliTabLabel, newUiTabLabel, scope, chatHistory, toggleScopeId, isolateHistoryByScope = false, showScopeBadge, browserTabId, threadUrlSync, agentPageHref, suppressFirstRunOnboarding = false, thinkingDisplay, showModelSelector, chatOnly = true, approvalSlot, responseConnectionSuggestions, singleChat = false, headerSlot, confirmNewChat, hiddenMentionRefTypes, plusMenuMode, hostUploads, }) {
+     const resolvedBrowserTabId = browserTabId ??
+         (typeof window === "undefined" ? undefined : getBrowserTabId());
+     const staticHostedHarnessEnabled = isHostedHarnessConfigured(injectedAgentNativeConfig().harness);
+@@ -242,6 +243,46 @@ export function AgentSidebar({ children, enabled = true, screenRefreshEnabled =
+             clearTimeout(drawerExitTimerRef.current);
+         }
+     }, []);
++    // Factory patch: in single-chat mode each open of the panel starts a fresh chat. The chat
++    // may be unmounted while the panel is closed, so the sidebar counts opens and the chat takes
++    // each one once; a thread request cancels the pending one, so its thread is what shows.
++    const [singleChatOpenKey, setSingleChatOpenKey] = useState(0);
++    const singleChatFreshPendingRef = useRef(false);
++    const singleChatWasOpenRef = useRef(open);
++    useEffect(() => {
++        const wasOpen = singleChatWasOpenRef.current;
++        singleChatWasOpenRef.current = open;
++        if (!singleChat || wasOpen || !open)
++            return;
++        singleChatFreshPendingRef.current = true;
++        setSingleChatOpenKey((key) => key + 1);
++    }, [open, singleChat]);
++    // Factory patch: a page load starts the sidebar closed (it renders on the server). A single
++    // chat that was open when the page went away opens again on its current chat, which is no
++    // fresh open; a URL that opens or closes the sidebar, or a phone, decides as before.
++    useEffect(() => {
++        if (!singleChat || !enabled || open)
++            return;
++        if (getAgentSidebarUrlOpenOverride() !== null ||
++            window.matchMedia("(max-width: 767px)").matches)
++            return;
++        let saved = null;
++        try {
++            saved = localStorage.getItem(getAgentSidebarOpenPreferenceKey(sidebarOpenStorageKey));
++        }
++        catch {
++            // coercion-ok: unavailable storage leaves the sidebar closed.
++        }
++        if (saved !== "true")
++            return;
++        singleChatWasOpenRef.current = true;
++        setOpen(true);
++    }, []);
++    const takeSingleChatFreshRequest = useCallback(() => {
++        const pending = singleChatFreshPendingRef.current;
++        singleChatFreshPendingRef.current = false;
++        return pending;
++    }, []);
+     const setOpenPersisted = useCallback((next) => {
+         if (!enabled)
+             return;
+@@ -730,6 +771,7 @@ export function AgentSidebar({ children, enabled = true, screenRefreshEnabled =
+             replayAfterMount(AGENT_PANEL_OPEN_SETTINGS_EVENT, event);
+         };
+         const handleOpenThread = (event) => {
++            singleChatFreshPendingRef.current = false;
+             const key = getAgentChatNavigationKey(event);
+             if (event !== replayingPanelEvent.current &&
+                 (activeNavigations.current.has(key) ||
+@@ -1157,7 +1199,7 @@ export function AgentSidebar({ children, enabled = true, screenRefreshEnabled =
+                             ? "desktop"
+                             : undefined, "data-agent-sidebar-layout": panelLayout, "data-agent-sidebar-position": effectivePosition, "data-agent-native-hosted-harness-ui": hostedHarnessUi ? "desktop" : undefined, "data-agent-sidebar-state": panelOpen ? "open" : "closed", "data-agent-sidebar-per-app-chat": isPerAppChatSidebar ? "true" : undefined, "data-agent-sidebar-resizing": isResizing ? "true" : undefined, "data-agent-sidebar-chat-handoff": chatViewTransitionHandoff ? "true" : undefined, style: chatViewTransition
+                     ? getAgentChatViewTransitionStyle(panelStyle)
+-                    : panelStyle, inert: sidebarAnimationEnabled && !panelOpen ? true : undefined, "aria-hidden": sidebarAnimationEnabled && !panelOpen ? true : undefined, children: _jsx("div", { ref: panelElementRef, className: "agent-sidebar-panel-inner relative flex min-h-0 flex-1 flex-col", children: _jsx(LazyChunkErrorBoundary, { fallback: _jsx(LazyChunkRetryFallback, {}), shouldHandleError: isPanelImportError, onError: onPanelLoadFailed, children: _jsx(Suspense, { fallback: _jsxs("div", { "aria-hidden": "true", className: "flex min-h-0 flex-1 flex-col gap-3 p-3", children: [_jsx(Skeleton, { className: "h-8 w-full" }), _jsx("div", { className: "flex-1" }), _jsx(Skeleton, { className: "h-28 w-full rounded-xl" })] }), children: _jsx(AgentSidebarPanel, { onReadyChange: onPanelReadyChange, onReferenceTargetChange: onReferenceTargetChange, onNavigationChange: onNavigationChange, onTabsClosing: onTabsClosing, emptyStateText: emptyStateText, suggestions: suggestions, dynamicSuggestions: dynamicSuggestions, suggestionPlacement: "context-chips", composerToolbarSlot: composerToolbarSlot, composerSlot: composerSlot, composerContextProvider: composerContextProvider, onComposerTextChange: onComposerTextChange, imageModelMenu: imageModelMenu, availableAgents: effectiveAvailableAgents, availableModels: availableModels, modelListLoading: modelListLoading, selectedAgent: effectiveSelectedAgent, onAgentChange: effectiveOnAgentChange, hostedHarness: hostedHarnessEnabled, onConnectProvider: onConnectProvider, builderConnectTransport: builderConnectTransport, onConnectLocalRuntime: onConnectLocalRuntime, runtime: runtime, adapterReloadKey: adapterReloadKey, threadFooterSlot: threadFooterSlot, apiUrl: apiUrl, agentChatSurface: agentChatSurface, desktopIdentityUnauthenticated: desktopIdentityUnauthenticated, desktopIdentityAuthenticated: desktopIdentityAuthenticated, showTabBar: effectiveShowTabBar, suppressInlineOpenApp: suppressInlineOpenApp, composerPlaceholder: composerPlaceholder, showMissingApiKeySetup: showMissingApiKeySetup, setupCardOwner: setupCardOwner, showGuidedQuestions: showGuidedQuestions, missingApiKeySetupLayout: "sidebar", defaultMode: defaultMode, onCollapse: () => setOpenPersisted(false), showCollapseButton: showCollapseButton, onSnapTo75Percent: isOverlay ? undefined : snapTo75Percent, isWideDrawer: isOverlay ? false : isWideDrawer, onExitWideDrawer: isOverlay ? undefined : exitWideDrawer, onFullViewRequest: onFullscreenRequest, onOpenSettings: onOpenSettings, onNewCliTab: onNewCliTab, onNewUiTab: onNewUiTab, renderCliTab: renderCliTab, newTabMode: newTabMode, newCliTabLabel: newCliTabLabel, newUiTabLabel: newUiTabLabel, storageKey: storageKey, restoreActiveThread: restoreActiveThread, scope: scope, chatHistory: chatHistory, isolateHistoryByScope: isolateHistoryByScope, showScopeBadge: showScopeBadge, browserTabId: resolvedBrowserTabId, threadUrlSync: threadUrlSync, agentPageHref: agentPageHref, thinkingDisplay: thinkingDisplay, showModelSelector: showModelSelector, chatOnly: chatOnly }) }) }) }) }), showResizeHandle && isLeft && (_jsx(ResizeHandle, { position: effectivePosition, onDrag: handleDrag, onResizeStart: handleResizeStart, onResizeEnd: handleResizeEnd }))] })) : null;
++                    : panelStyle, inert: sidebarAnimationEnabled && !panelOpen ? true : undefined, "aria-hidden": sidebarAnimationEnabled && !panelOpen ? true : undefined, children: _jsx("div", { ref: panelElementRef, className: "agent-sidebar-panel-inner relative flex min-h-0 flex-1 flex-col", children: _jsx(LazyChunkErrorBoundary, { fallback: _jsx(LazyChunkRetryFallback, {}), shouldHandleError: isPanelImportError, onError: onPanelLoadFailed, children: _jsx(Suspense, { fallback: _jsxs("div", { "aria-hidden": "true", className: "flex min-h-0 flex-1 flex-col gap-3 p-3", children: [_jsx(Skeleton, { className: "h-8 w-full" }), _jsx("div", { className: "flex-1" }), _jsx(Skeleton, { className: "h-28 w-full rounded-xl" })] }), children: _jsx(HiddenMentionRefTypesProvider, { refTypes: hiddenMentionRefTypes, children: _jsx(AgentSidebarPanel, { onReadyChange: onPanelReadyChange, onReferenceTargetChange: onReferenceTargetChange, onNavigationChange: onNavigationChange, onTabsClosing: onTabsClosing, emptyStateText: emptyStateText, suggestions: suggestions, dynamicSuggestions: dynamicSuggestions, suggestionPlacement: "context-chips", composerToolbarSlot: composerToolbarSlot, composerSlot: composerSlot, composerContextProvider: composerContextProvider, onComposerTextChange: onComposerTextChange, imageModelMenu: imageModelMenu, availableAgents: effectiveAvailableAgents, availableModels: availableModels, modelListLoading: modelListLoading, selectedAgent: effectiveSelectedAgent, onAgentChange: effectiveOnAgentChange, hostedHarness: hostedHarnessEnabled, onConnectProvider: onConnectProvider, builderConnectTransport: builderConnectTransport, onConnectLocalRuntime: onConnectLocalRuntime, runtime: runtime, adapterReloadKey: adapterReloadKey, threadFooterSlot: threadFooterSlot, apiUrl: apiUrl, agentChatSurface: agentChatSurface, desktopIdentityUnauthenticated: desktopIdentityUnauthenticated, desktopIdentityAuthenticated: desktopIdentityAuthenticated, showTabBar: effectiveShowTabBar, suppressInlineOpenApp: suppressInlineOpenApp, composerPlaceholder: composerPlaceholder, showMissingApiKeySetup: showMissingApiKeySetup, setupCardOwner: setupCardOwner, showGuidedQuestions: showGuidedQuestions, missingApiKeySetupLayout: "sidebar", defaultMode: defaultMode, onCollapse: () => setOpenPersisted(false), showCollapseButton: showCollapseButton, onSnapTo75Percent: isOverlay ? undefined : snapTo75Percent, isWideDrawer: isOverlay ? false : isWideDrawer, onExitWideDrawer: isOverlay ? undefined : exitWideDrawer, onFullViewRequest: onFullscreenRequest, onOpenSettings: onOpenSettings, onNewCliTab: onNewCliTab, onNewUiTab: onNewUiTab, renderCliTab: renderCliTab, newTabMode: newTabMode, newCliTabLabel: newCliTabLabel, newUiTabLabel: newUiTabLabel, storageKey: storageKey, restoreActiveThread: restoreActiveThread, scope: scope, chatHistory: chatHistory, isolateHistoryByScope: isolateHistoryByScope, showScopeBadge: showScopeBadge, browserTabId: resolvedBrowserTabId, threadUrlSync: threadUrlSync, agentPageHref: agentPageHref, thinkingDisplay: thinkingDisplay, showModelSelector: showModelSelector, chatOnly: chatOnly, approvalSlot: approvalSlot, responseConnectionSuggestions: responseConnectionSuggestions, singleChat: singleChat, headerSlot: headerSlot, confirmNewChat: confirmNewChat, plusMenuMode: plusMenuMode, hostUploads: hostUploads, singleChatOpenKey: singleChatOpenKey, takeSingleChatFreshRequest: takeSingleChatFreshRequest }) }) }) }) }) }), showResizeHandle && isLeft && (_jsx(ResizeHandle, { position: effectivePosition, onDrag: handleDrag, onResizeStart: handleResizeStart, onResizeEnd: handleResizeEnd }))] })) : null;
+     const drawerPlaceholder = wideDrawerEnabled && !presentationMode && panelOpen ? (_jsx("div", { "aria-hidden": "true", className: "agent-sidebar-drawer-placeholder shrink-0", "data-agent-sidebar-placeholder": "true", style: { width: drawerPlaceholderWidth + 1 } })) : null;
+     return (_jsxs(AgentSidebarOnboardingContext.Provider, { value: true, children: [showFirstRunOnboarding && (_jsx(Suspense, { fallback: null, children: _jsx(FirstRunOnboarding, {}) })), _jsxs("div", { className: "agent-sidebar-shell flex min-w-0 flex-1 h-screen overflow-hidden", "data-agent-sidebar-position": effectivePosition, "data-agent-native-hosted-harness-ui": hostedHarnessUi ? "desktop" : undefined, "data-agent-native-hosted-chat": isPerAppChatHosted ? "true" : undefined, "data-agent-sidebar-resizing": isResizing ? "true" : undefined, children: [isOverlay &&
+                         !isPerAppChatHosted &&
+diff --git a/dist/app/chat/MultiTabAssistantChat.d.ts b/dist/app/chat/MultiTabAssistantChat.d.ts
+index c2b5702c460ed40461c83f048b70b714d49aa3ec..cf8f764d10686cae1509f01b55ef5454c6c74bcf 100644
+--- a/dist/app/chat/MultiTabAssistantChat.d.ts
++++ b/dist/app/chat/MultiTabAssistantChat.d.ts
+@@ -37,6 +37,8 @@ export interface MultiTabAssistantChatHeaderProps {
+     closeOtherTabs: (tabId: string) => void;
+     closeAllTabs: () => void;
+     clearActiveTab: () => void;
++    /** Factory patch: a single chat's +: replaces the chat, after `confirmNewChat` if it has messages. */
++    requestNewChat?: () => Promise<void>;
+     /** Open the history popover */
+     showHistory?: boolean;
+     toggleHistory?: () => void;
+@@ -49,6 +51,10 @@ export type MultiTabAssistantChatHeaderCallbackProps = Omit<MultiTabAssistantCha
+ export type MultiTabAssistantChatProps = Omit<AssistantChatProps, "tabId" | "threadId"> & {
+     /** Show the tab bar. Default: true */
+     showTabBar?: boolean;
++    /** Factory patch: hold one conversation; every path that opens another shows it instead. */
++    singleChat?: boolean;
++    /** Factory patch: resolves `true` to let + replace a single chat that has messages. */
++    confirmNewChat?: () => Promise<boolean>;
+     /** Optional custom single-row header renderer */
+     renderHeader?: (props: MultiTabAssistantChatHeaderCallbackProps) => React.ReactNode;
+     /** Optional page-level top-bar actions renderer for the active tab. */
+@@ -84,5 +90,5 @@ export type MultiTabAssistantChatProps = Omit<AssistantChatProps, "tabId" | "thr
+     onTabsClosing?: (tabIds: string[], outcome: "closed" | "missing") => (() => void) | void;
+ };
+ export type ChatNavigationOutcome = "started" | "selected" | "skipped" | "missing" | "unavailable" | "superseded" | "closed" | "failed";
+-export declare function MultiTabAssistantChat({ showTabBar, renderHeader, renderOverlay, contentHidden, apiUrl, storageKey, restoreActiveThread, browserTabId: browserTabIdProp, threadUrlSync, scope, isolateHistoryByScope, agentTeamPollMs, availableModels: hostAvailableModels, modelListLoading: hostModelListLoading, modelListError: hostModelListError, onRetryModelList: hostOnRetryModelList, onModelChange: hostOnModelChange, onActiveModelEngineChange, onCommandListenersReadyChange, onReferenceTargetChange, onNavigationChange, onTabsClosed, onTabsClosing, ...props }: MultiTabAssistantChatProps): React.JSX.Element;
++export declare function MultiTabAssistantChat({ showTabBar, renderHeader, renderOverlay, contentHidden, apiUrl, storageKey, restoreActiveThread, browserTabId: browserTabIdProp, threadUrlSync, scope, isolateHistoryByScope, agentTeamPollMs, availableModels: hostAvailableModels, modelListLoading: hostModelListLoading, modelListError: hostModelListError, onRetryModelList: hostOnRetryModelList, onModelChange: hostOnModelChange, onActiveModelEngineChange, onCommandListenersReadyChange, onReferenceTargetChange, onNavigationChange, onTabsClosed, onTabsClosing, singleChat, confirmNewChat, ...props }: MultiTabAssistantChatProps): React.JSX.Element;
+ //# sourceMappingURL=MultiTabAssistantChat.d.ts.map
+\ No newline at end of file
+diff --git a/dist/app/chat/MultiTabAssistantChat.js b/dist/app/chat/MultiTabAssistantChat.js
+index 105995cb4fce6c528c059e473a9ce6c2ecf4b4f3..f3015bbdbe0e1310c74124e447b117f57afab8a8 100644
+--- a/dist/app/chat/MultiTabAssistantChat.js
++++ b/dist/app/chat/MultiTabAssistantChat.js
+@@ -161,7 +161,23 @@ function writeStoredModelSelection(key, selection) {
+     }
+     catch { }
+ }
+-function resolveModelSelection(selection, groups) {
++function resolveModelSelection(selection, groups, defaultModel) {
++    // ThinkWork Factory patch (pending upstream): a missing selection, or one naming a model no
++    // group offers any more, starts on the deployment's default model (the catalog's current
++    // model), not on the first group's cheapest model.
++    const defaultGroup = defaultModel
++        ? groups.find((candidate) => candidate.configured && candidate.models.includes(defaultModel))
++        : undefined;
++    const offered = Boolean(selection?.model) &&
++        groups.some((group) => group.models.includes(selection.model) ||
++            (group.engine === selection.engine && group.preserveCustomModels));
++    if (defaultGroup && !offered) {
++        return {
++            model: defaultModel,
++            engine: defaultGroup.engine,
++            effort: resolveReasoningEffortSelection(defaultModel, selection?.effort),
++        };
++    }
+     if (!selection?.model) {
+         const group = groups.find((candidate) => candidate.configured);
+         const model = group?.models[0];
+@@ -533,7 +549,19 @@ function runToAgentTeamTabInfo(run) {
+         status: run.status ?? "unknown",
+     };
+ }
+-export function MultiTabAssistantChat({ showTabBar = true, renderHeader, renderOverlay, contentHidden = false, apiUrl = agentNativePath("/_agent-native/agent-chat"), storageKey, restoreActiveThread = true, browserTabId: browserTabIdProp, threadUrlSync = false, scope = null, isolateHistoryByScope = false, agentTeamPollMs = DEFAULT_AGENT_TEAM_POLL_MS, availableModels: hostAvailableModels, modelListLoading: hostModelListLoading, modelListError: hostModelListError, onRetryModelList: hostOnRetryModelList, onModelChange: hostOnModelChange, onActiveModelEngineChange, onCommandListenersReadyChange, onReferenceTargetChange, onNavigationChange, onTabsClosed, onTabsClosing, ...props }) {
++/**
++ * Factory patch: the one tab a single chat keeps from a tab list, the preferred id when listed,
++ * else the newest main (non sub-agent) tab, else the newest tab.
++ */
++function singleChatTabIds(ids, preferredId, parentMap) {
++    if (ids.length <= 1)
++        return ids;
++    if (preferredId && ids.includes(preferredId))
++        return [preferredId];
++    const main = ids.filter((id) => !parentMap[id]);
++    return [(main.length > 0 ? main : ids).at(-1)];
++}
++export function MultiTabAssistantChat({ showTabBar = true, renderHeader, renderOverlay, contentHidden = false, apiUrl = agentNativePath("/_agent-native/agent-chat"), storageKey, restoreActiveThread = true, browserTabId: browserTabIdProp, threadUrlSync = false, scope = null, isolateHistoryByScope = false, agentTeamPollMs = DEFAULT_AGENT_TEAM_POLL_MS, availableModels: hostAvailableModels, modelListLoading: hostModelListLoading, modelListError: hostModelListError, onRetryModelList: hostOnRetryModelList, onModelChange: hostOnModelChange, onActiveModelEngineChange, onCommandListenersReadyChange, onReferenceTargetChange, onNavigationChange, onTabsClosed, onTabsClosing, singleChat = false, confirmNewChat, singleChatOpenKey = 0, takeSingleChatFreshRequest, ...props }) {
+     const translate = useT();
+     const browserTabId = browserTabIdProp ??
+         (typeof window === "undefined" ? undefined : getBrowserTabId());
+@@ -846,7 +874,7 @@ export function MultiTabAssistantChat({ showTabBar = true, renderHeader, renderO
+         }
+         pendingContextItems.current.delete(threadId);
+     }, []);
+-    const resolveThreadModelSelection = useCallback((threadId) => resolveModelSelection(threadModelRef.current.get(threadId) ?? persistedModelSelection, availableModels), [availableModels, persistedModelSelection, modelSelectionVersion]);
++    const resolveThreadModelSelection = useCallback((threadId) => resolveModelSelection(threadModelRef.current.get(threadId) ?? persistedModelSelection, availableModels, defaultModel), [availableModels, defaultModel, persistedModelSelection, modelSelectionVersion]);
+     useEffect(() => {
+         if (!onActiveModelEngineChange)
+             return;
+@@ -1151,7 +1179,11 @@ export function MultiTabAssistantChat({ showTabBar = true, renderHeader, renderO
+             const parsed = JSON.parse(raw);
+             if (!Array.isArray(parsed))
+                 return undefined;
+-            const deduped = dedupeIds(parsed);
++            // Factory patch: a single chat restores one tab, the active one if stored, else the
++            // newest stored main tab; the rest are never mounted.
++            const deduped = singleChat
++                ? singleChatTabIds(dedupeIds(parsed), activeThreadIdRef.current, parentMapRef.current)
++                : dedupeIds(parsed);
+             for (const id of deduped)
+                 mountedTabsRef.current.add(id);
+             return deduped;
+@@ -1160,7 +1192,7 @@ export function MultiTabAssistantChat({ showTabBar = true, renderHeader, renderO
+             // coercion-ok: unavailable or malformed localStorage is an absent tab list.
+         }
+         return undefined;
+-    }, [LEGACY_OPEN_TABS_KEY, OPEN_TABS_KEY]);
++    }, [LEGACY_OPEN_TABS_KEY, OPEN_TABS_KEY, singleChat]);
+     const [openTabIds, setOpenTabIdsRaw] = useState(() => {
+         if (!restoreActiveThread && activeThreadId) {
+             for (const id of [activeThreadId])
+@@ -1183,13 +1215,17 @@ export function MultiTabAssistantChat({ showTabBar = true, renderHeader, renderO
+     // from re-running forever.
+     const setOpenTabIds = useCallback((value) => {
+         setOpenTabIdsRaw((prev) => {
+-            const next = dedupeIds(typeof value === "function" ? value(prev) : value);
++            const written = dedupeIds(typeof value === "function" ? value(prev) : value);
++            // Factory patch: a single chat keeps only the newest main tab every add path appends.
++            const next = singleChat
++                ? singleChatTabIds(written, null, parentMapRef.current)
++                : written;
+             return next.length === prev.length &&
+                 next.every((id, i) => id === prev[i])
+                 ? prev
+                 : next;
+         });
+-    }, []);
++    }, [singleChat]);
+     const openTabIdsRef = useRef(openTabIds);
+     openTabIdsRef.current = openTabIds;
+     const initializedRef = useRef(false);
+@@ -1516,6 +1552,8 @@ export function MultiTabAssistantChat({ showTabBar = true, renderHeader, renderO
+         });
+     }, []);
+     const [messageCounts, setMessageCounts] = useState(() => Object.fromEntries(threads.map((t) => [t.id, t.messageCount ?? 0])));
++    const messageCountsRef = useRef(messageCounts);
++    messageCountsRef.current = messageCounts;
+     // Sync message counts from threads when they load
+     useEffect(() => {
+         if (threads.length > 0) {
+@@ -2260,15 +2298,24 @@ export function MultiTabAssistantChat({ showTabBar = true, renderHeader, renderO
+     }, [switchThread, closeAllTabs, cleanupClosedTabs]);
+     // Keyboard shortcuts dispatched from AgentPanel based on the active mode
+     useEffect(() => {
++        // Factory patch: a single chat closes no tab, and its new chat asks like its +.
+         const handleCloseCurrent = () => {
++            if (singleChat)
++                return;
+             const id = activeThreadIdRef.current;
+             if (id)
+                 closeTab(id);
+         };
+         const handleCloseAll = () => {
++            if (singleChat)
++                return;
+             void closeAllTabs();
+         };
+         const handleNewChat = () => {
++            if (singleChat) {
++                void requestSingleNewChatRef.current?.();
++                return;
++            }
+             void addTab();
+         };
+         window.addEventListener("agent-chat:close-current-tab", handleCloseCurrent);
+@@ -2279,7 +2326,7 @@ export function MultiTabAssistantChat({ showTabBar = true, renderHeader, renderO
+             window.removeEventListener("agent-chat:close-all-tabs", handleCloseAll);
+             window.removeEventListener("agent-chat:new-chat", handleNewChat);
+         };
+-    }, [closeTab, closeAllTabs, addTab]);
++    }, [closeTab, closeAllTabs, addTab, singleChat]);
+     useEffect(() => {
+         const handleOpenThread = async (event) => {
+             const detail = event.detail;
+@@ -2370,6 +2417,51 @@ export function MultiTabAssistantChat({ showTabBar = true, renderHeader, renderO
+             cleanupClosedTabs([tabIdToClear])();
+         });
+     }, [addTab, cleanupClosedTabs]);
++    // Factory patch: a single chat's + (and the new-chat event) replaces the chat with an empty
++    // one, after the host's confirm when it has messages. One confirm at a time.
++    const confirmNewChatRef = useRef(confirmNewChat);
++    confirmNewChatRef.current = confirmNewChat;
++    const singleNewChatConfirmingRef = useRef(false);
++    const requestSingleNewChat = useCallback(async () => {
++        if (singleNewChatConfirmingRef.current)
++            return;
++        const threadId = activeThreadIdRef.current;
++        const confirm = confirmNewChatRef.current;
++        if (threadId && (messageCountsRef.current[threadId] ?? 0) > 0 && confirm) {
++            singleNewChatConfirmingRef.current = true;
++            try {
++                if (!(await confirm()) || activeThreadIdRef.current !== threadId)
++                    return;
++            }
++            finally {
++                singleNewChatConfirmingRef.current = false;
++            }
++        }
++        clearActiveTab();
++    }, [clearActiveTab]);
++    const requestSingleNewChatRef = useRef(requestSingleNewChat);
++    requestSingleNewChatRef.current = requestSingleNewChat;
++    // Factory patch: each open of a single-chat sidebar starts an empty chat, unless the chat
++    // shown is already an unsent new one.
++    useEffect(() => {
++        if (!singleChat || !takeSingleChatFreshRequest?.())
++            return;
++        const threadId = activeThreadIdRef.current;
++        if (threadId &&
++            (newThreadIds.current.has(threadId) || isNewThread(threadId)) &&
++            (messageCountsRef.current[threadId] ?? 0) === 0) {
++            return;
++        }
++        clearActiveTab();
++    }, [singleChat, singleChatOpenKey]);
++    // Factory patch: a tab the one-tab rule dropped is closed like any other, once.
++    const singleChatShownTabsRef = useRef(openTabIds);
++    useEffect(() => {
++        const dropped = singleChatShownTabsRef.current.filter((id) => !openTabIds.includes(id) && mountedTabsRef.current.has(id));
++        singleChatShownTabsRef.current = openTabIds;
++        if (singleChat && dropped.length > 0)
++            cleanupClosedTabs(dropped)();
++    }, [singleChat, openTabIds, cleanupClosedTabs]);
+     const openFromHistory = useCallback((threadId) => {
+         if (!openTabIds.includes(threadId)) {
+             setOpenTabIds((prev) => [...prev, threadId]);
+@@ -2673,6 +2765,7 @@ export function MultiTabAssistantChat({ showTabBar = true, renderHeader, renderO
+         showHistory,
+         toggleHistory: () => setShowHistory((v) => !v),
+         tabCount: visibleOpenTabIds.length,
++        requestNewChat: requestSingleNewChat,
+     };
+     // Wait for the first thread-list pass only when there is no synchronously
+     // seeded active thread. Suggestion loading and thread-list reconciliation
+diff --git a/dist/app/chat/chat/surface-types.d.ts b/dist/app/chat/chat/surface-types.d.ts
+index 8c457375a4f49a852446517908c50d3cd70f61c1..bdfc4142e93624f2d3dd3d540fb2fa7c419a40df 100644
+--- a/dist/app/chat/chat/surface-types.d.ts
++++ b/dist/app/chat/chat/surface-types.d.ts
+@@ -1,4 +1,6 @@
+-import type { AgentRequestContext, AgentTransport } from "@agent-native/agentkit/protocol";
++import type { AgentKitUploadDriver } from "@agent-native/agentkit/client";
++import type { AgentRequestContext, AgentTransport, AgentUploadTarget, FilePart } from "@agent-native/agentkit/protocol";
++import type { AttachmentAdapter } from "@assistant-ui/react";
+ import type { AgentChatAttachment } from "@agent-native/core";
+ import type { AgentChatMessage } from "@agent-native/core/client/agent-chat";
+ import type { AgentChatContextItem } from "@agent-native/core/client/agent-chat";
+@@ -13,6 +15,21 @@ import type { ExportedMessageRepository } from "@assistant-ui/react";
+ import type * as React from "react";
+ import type { AssistantChatHistoryConfig } from "./history-types.js";
+ import type { BuilderSetupCardLayout } from "./run-recovery.js";
++/**
++ * Factory patch: a host's own upload route for a chat's attachments. With it the chat uploads
++ * every attached, pasted or dropped file once through `upload` and sends the reference
++ * `completeUpload` returns, and never asks for the framework's file storage.
++ */
++export interface AssistantChatHostUploads {
++    upload: AgentKitUploadDriver;
++    createUpload: () => Promise<AgentUploadTarget>;
++    completeUpload: (input: {
++        uploadId: string;
++    }) => Promise<FilePart>;
++    /** What the composer accepts and refuses before a file becomes a chip. */
++    attachmentAdapter?: AttachmentAdapter;
++    inlineTextAttachments?: boolean;
++}
+ export type AgentRequestMode = "act" | "plan";
+ type AgentActionScope = NonNullable<AgentChatMessage["actionScope"]>;
+ export type AgentRecoveryAction = "continue" | "retry";
+@@ -317,6 +334,12 @@ export interface AssistantChatProps {
+      * hosts without the sidebar provider stack can use upload-only.
+      */
+     plusMenuMode?: "full" | "upload-only" | "hidden";
++    /** Factory patch: `false` removes the composer's voice button. Default true. */
++    voiceEnabled?: boolean;
++    /** Factory patch: `false` removes the composer's Plan/Act selector. Default true. */
++    showModeSelector?: boolean;
++    /** Factory patch: the host's own upload route for this chat's attachments. */
++    hostUploads?: AssistantChatHostUploads;
+     /** Replace the built-in transport with an AgentKit-native BYO transport. */
+     createTransport?: (context: AssistantChatAdapterContext) => AgentTransport;
+     /** Hide the default guided-question card when another host owns its flow. */
+diff --git a/dist/app/extensions/ExtensionViewer.js b/dist/app/extensions/ExtensionViewer.js
+index ba482fddc5688a5fc5464b1573f8967eaea53c51..b59f380702b2185b36d285044562f4a74d86444e 100644
+--- a/dist/app/extensions/ExtensionViewer.js
++++ b/dist/app/extensions/ExtensionViewer.js
+@@ -591,7 +591,7 @@ export function ExtensionViewer({ extensionId, headerActions = _jsx(AgentToggleB
+         window.addEventListener("message", handleMessage);
+         return () => window.removeEventListener("message", handleMessage);
+     }, [extensionId, queryClient]);
+-    const { data: extension, error: extensionError, failureReason: extensionFailureReason, isFetching, isLoading, isError, refetch, } = useQuery({
++    const { data: extension, error: extensionError, failureCount: extensionFailureCount, failureReason: extensionFailureReason, isFetching, isLoading, isError, refetch, } = useQuery({
+         queryKey: ["extension", extensionId],
+         queryFn: async () => {
+             const res = await fetch(agentNativePath(`/_agent-native/extensions/${extensionId}`));
+@@ -683,7 +683,10 @@ export function ExtensionViewer({ extensionId, headerActions = _jsx(AgentToggleB
+             void queryClient.invalidateQueries({ queryKey: ["extensions"] });
+         }
+     }, [renameValue, extension, extensionId, queryClient]);
+-    if (isLoading || (!extension && isFetching)) {
++    // Factory: a 404 seen twice says the extension is unavailable now, while the remaining 404
++    // retries run behind the notice; a retry that finds the extension replaces it.
++    const settledUnavailable = latestFetchDenied && extensionFailureCount >= 2;
++    if ((isLoading || (!extension && isFetching)) && !settledUnavailable) {
+         return (_jsxs("div", { className: "flex h-full flex-col", children: [_jsxs("div", { className: "flex h-12 items-center gap-2 px-3 border-b shrink-0", children: [_jsx("div", { className: "h-3.5 w-3.5 rounded bg-muted animate-pulse" }), _jsx("div", { className: "h-3.5 w-24 rounded bg-muted animate-pulse" })] }), _jsx("div", { className: "flex-1 bg-muted/20 animate-pulse" })] }));
+     }
+     if (isError && !latestFetchDenied) {
+diff --git a/dist/app/integrations/IntegrationDetailPage.d.ts b/dist/app/integrations/IntegrationDetailPage.d.ts
+index b92630f2e8b64790ed0b2dab09e2aa09508b540f..9848706e282a10915ecb5c3e2eed8e34b6818692 100644
+--- a/dist/app/integrations/IntegrationDetailPage.d.ts
++++ b/dist/app/integrations/IntegrationDetailPage.d.ts
+@@ -1,9 +1,28 @@
++import type { DefaultMcpIntegration } from "@agent-native/core/client/resources/mcp-integration-catalog";
++import type { ReactNode } from "react";
+ import type { SettingsPageContext } from "../settings/shell/registry.js";
++/**
++ * What an app adds to a catalog integration's page (Factory patch): a `section` drawn between
++ * Connection and Information, and, when the key is present, the header's `connect` action (null
++ * for none) in place of the framework's own, which also hides the "Who can use it" row. A `name`
++ * is the page's title and its hero's name in place of the catalog entry's, for an app that lists
++ * the entry under another name.
++ */
++export interface IntegrationDetailExtension {
++    section?: ReactNode;
++    connect?: ReactNode | null;
++    name?: string;
++}
+ export interface IntegrationDetailPageProps {
+     /** The catalog id from `/settings/integrations/:id`. */
+     id: string;
+     appName: string;
+     context: SettingsPageContext;
++    /**
++     * The app's additions for an entry, or nothing. Keep it stable (memoized): the page calls it
++     * once per entry and identity, and its answer feeds the header.
++     */
++    extension?: (integration: DefaultMcpIntegration) => IntegrationDetailExtension | null | undefined;
+ }
+ /**
+  * One catalog integration's page (spec §5.4): example prompts, what it does,
+@@ -11,5 +30,5 @@ export interface IntegrationDetailPageProps {
+  * Information. Connecting opens in place: OAuth in a popup, a token in a
+  * dialog, and provider setup in the connect dialog.
+  */
+-export declare function IntegrationDetailPage({ id, appName, context, }: IntegrationDetailPageProps): import("react").JSX.Element | null;
++export declare function IntegrationDetailPage({ id, appName, context, extension, }: IntegrationDetailPageProps): import("react").JSX.Element | null;
+ //# sourceMappingURL=IntegrationDetailPage.d.ts.map
+\ No newline at end of file
+diff --git a/dist/app/integrations/IntegrationDetailPage.js b/dist/app/integrations/IntegrationDetailPage.js
+index 5476008c35fa64a365aa5b35d7f6df96f38ce784..54b0acd689aab44b7add960b470a07a65c26f59d 100644
+--- a/dist/app/integrations/IntegrationDetailPage.js
++++ b/dist/app/integrations/IntegrationDetailPage.js
+@@ -164,7 +164,7 @@ function NotFound() {
+  * Information. Connecting opens in place: OAuth in a popup, a token in a
+  * dialog, and provider setup in the connect dialog.
+  */
+-export function IntegrationDetailPage({ id, appName, context, }) {
++export function IntegrationDetailPage({ id, appName, context, extension, }) {
+     const catalog = useMemo(catalogWithoutBuilderPublish, []);
+     const integration = catalog.find((entry) => entry.id === id);
+     const { navigate } = useSettingsShell();
+@@ -179,9 +179,9 @@ export function IntegrationDetailPage({ id, appName, context, }) {
+         return null;
+     if (!integration)
+         return _jsx(NotFound, {});
+-    return (_jsx(IntegrationDetail, { integration: integration, catalog: catalog, appName: appName, context: context }, integration.id));
++    return (_jsx(IntegrationDetail, { integration: integration, catalog: catalog, appName: appName, context: context, extension: extension }, integration.id));
+ }
+-function IntegrationDetail({ integration, catalog, appName, context, }) {
++function IntegrationDetail({ integration, catalog, appName, context, extension, }) {
+     const t = useT();
+     const org = useOrg();
+     const mcp = useMcpIntegrationsController({ integrations: catalog });
+@@ -245,23 +245,32 @@ function IntegrationDetail({ integration, catalog, appName, context, }) {
+     const logoUrl = integration.logoUrl;
+     const connected = servers.length > 0;
+     const isAdmin = context.isAdmin;
++    // The app's extension (Factory patch): a section below Connection and, when it names one,
++    // the header's connect action, which replaces the framework's and its "Who can use it" row.
++    const extended = useMemo(() => (extension ? extension(integration) ?? null : null), [extension, integration]);
++    const extensionConnects = extended !== null && "connect" in extended;
++    const extensionConnect = extensionConnects ? extended.connect ?? null : null;
++    // The name the app lists the entry under, when it gives one: the title and the hero's name.
++    const shownName = extended?.name ?? name;
+     const header = useMemo(() => {
+-        const action = !serversKnown || connected || unavailable ? null : gate ===
++        const action = extensionConnects ? extensionConnect : !serversKnown || connected || unavailable ? null : gate ===
+             "workspace" ? (isAdmin ? (_jsx(Button, { type: "button", size: "sm", onClick: () => setSetupOpen(true), children: t(`${K}.setUp`) })) : null) : signIn === "token" ? (_jsx(Button, { type: "button", size: "sm", onClick: () => setTokenOpen(true), children: t(`${K}.addAccessToken`) })) : (_jsxs(Button, { type: "button", size: "sm", disabled: connecting, onClick: () => void connectRef.current(), children: [connecting ? _jsx(Spinner, { "aria-hidden": "true" }) : null, connecting
+                     ? t("mcpIntegrations.connecting")
+                     : t("mcpIntegrations.connect")] }));
+         return {
+-            title: (_jsx(BreadcrumbTitle, { name: name, mark: _jsx(BrandMark, { logoUrl: logoUrl, logoId: integration.id, className: "size-4 rounded-[3px]" }) })),
++            title: (_jsx(BreadcrumbTitle, { name: shownName, mark: _jsx(BrandMark, { logoUrl: logoUrl, logoId: integration.id, className: "size-4 rounded-[3px]" }) })),
+             action,
+         };
+     }, [
+         connected,
+         connecting,
++        extensionConnect,
++        extensionConnects,
+         gate,
+         integration.id,
+         isAdmin,
+         logoUrl,
+-        name,
++        shownName,
+         serversKnown,
+         signIn,
+         t,
+@@ -315,19 +324,19 @@ function IntegrationDetail({ integration, catalog, appName, context, }) {
+                         guide,
+                     }
+                     : null;
+-    const whoRow = orgOnly ? (_jsx(SettingsRow, { id: "who-can-use-it", label: t(`${K}.who`), description: t(`${K}.whoOrgOnly`, { org: orgName }), control: _jsx(RowValue, { children: orgName }) })) : !supportsMcpIntegrationOrganizationScope(integration) || !mcp.hasOrg ? (_jsx(SettingsRow, { id: "who-can-use-it", label: t(`${K}.who`), description: t(`${K}.whoPersonal`), control: _jsx(RowValue, { children: t(`${K}.justMe`) }) })) : canShare ? (_jsx(SettingsRow, { id: "who-can-use-it", label: t(`${K}.who`), description: t(`${K}.whoShared`, { org: orgName }), control: _jsxs(ToggleGroup, { type: "single", size: "sm", value: shared ? "org" : "user", onValueChange: (value) => {
++    const whoRow = extensionConnects ? null : orgOnly ? (_jsx(SettingsRow, { id: "who-can-use-it", label: t(`${K}.who`), description: t(`${K}.whoOrgOnly`, { org: orgName }), control: _jsx(RowValue, { children: orgName }) })) : !supportsMcpIntegrationOrganizationScope(integration) || !mcp.hasOrg ? (_jsx(SettingsRow, { id: "who-can-use-it", label: t(`${K}.who`), description: t(`${K}.whoPersonal`), control: _jsx(RowValue, { children: t(`${K}.justMe`) }) })) : canShare ? (_jsx(SettingsRow, { id: "who-can-use-it", label: t(`${K}.who`), description: t(`${K}.whoShared`, { org: orgName }), control: _jsxs(ToggleGroup, { type: "single", size: "sm", value: shared ? "org" : "user", onValueChange: (value) => {
+                 if (value)
+                     setShared(value === "org");
+             }, "aria-label": t(`${K}.who`), children: [_jsx(ToggleGroupItem, { value: "user", className: "px-3", children: t(`${K}.justMe`) }), _jsx(ToggleGroupItem, { value: "org", className: "px-3", children: orgName })] }) })) : (_jsx(SettingsRow, { id: "who-can-use-it", label: t(`${K}.who`), description: t(`${K}.whoMember`, { org: orgName }), control: _jsx(LockedValue, { value: t(`${K}.justMe`), reason: t(`${K}.whoMember`, { org: orgName }) }) }));
+     const role = mcp.serversQuery.data?.role;
+     const category = integrationCategory(integration.id);
+-    return (_jsxs("div", { className: "flex flex-col gap-8", "data-integration-page": integration.id, children: [_jsxs("div", { className: "flex flex-col gap-5", children: [prompts.length > 0 ? (_jsx(IntegrationHero, { name: name, hue: brand?.hue, mark: _jsx(BrandMark, { logoUrl: logoUrl, logoId: integration.id, className: "size-[15px]" }), heroMark: _jsx(McpIntegrationLogo, { name: name, logoUrl: logoUrl, integrationId: integration.id, className: "size-12 rounded-xl shadow-sm" }), prompts: prompts, onAsk: submitToAgent })) : null, _jsxs("p", { className: "max-w-[680px] px-0.5 text-sm leading-[1.6] text-muted-foreground", children: [description, " ", access] }), callout ? (_jsxs(Alert, { "data-integration-callout": "", children: [_jsx(callout.icon, { "aria-hidden": "true" }), _jsx(AlertTitle, { children: callout.title }), _jsxs(AlertDescription, { children: [callout.body, callout.guide] })] })) : null] }), _jsxs(SettingsGroup, { id: "connection", title: t(`${CH}.connection`), children: [servers.map((server) => (_jsx(ConnectedRow, { server: server, canRemove: server.scope === "user" || role === "owner" || role === "admin", onRemove: () => setRemoving(server) }, `${server.scope}:${server.id}`))), whoRow, _jsx(SettingsRow, { id: "sign-in", label: t(`${K}.signIn`), control: _jsx(RowValue, { children: signIn === "oauth"
++    return (_jsxs("div", { className: "flex flex-col gap-8", "data-integration-page": integration.id, children: [_jsxs("div", { className: "flex flex-col gap-5", children: [prompts.length > 0 ? (_jsx(IntegrationHero, { name: shownName, hue: brand?.hue, mark: _jsx(BrandMark, { logoUrl: logoUrl, logoId: integration.id, className: "size-[15px]" }), heroMark: _jsx(McpIntegrationLogo, { name: name, logoUrl: logoUrl, integrationId: integration.id, className: "size-12 rounded-xl shadow-sm" }), prompts: prompts, onAsk: submitToAgent })) : null, _jsxs("p", { className: "max-w-[680px] px-0.5 text-sm leading-[1.6] text-muted-foreground", children: [description, " ", access] }), callout ? (_jsxs(Alert, { "data-integration-callout": "", children: [_jsx(callout.icon, { "aria-hidden": "true" }), _jsx(AlertTitle, { children: callout.title }), _jsxs(AlertDescription, { children: [callout.body, callout.guide] })] })) : null] }), _jsxs(SettingsGroup, { id: "connection", title: t(`${CH}.connection`), children: [servers.map((server) => (_jsx(ConnectedRow, { server: server, canRemove: server.scope === "user" || role === "owner" || role === "admin", onRemove: () => setRemoving(server) }, `${server.scope}:${server.id}`))), whoRow, _jsx(SettingsRow, { id: "sign-in", label: t(`${K}.signIn`), control: _jsx(RowValue, { children: signIn === "oauth"
+                                 ? t("mcpIntegrations.auth.oauth")
+                                 : signIn === "token"
+                                     ? t(`${K}.accessToken`)
+                                     : signIn === "none"
+                                         ? t(`${K}.signInNone`)
+-                                        : t(`${K}.callout.unavailable`) }) })] }), _jsxs(SettingsGroup, { id: "information", title: t(`${CH}.information`), children: [_jsx(SettingsRow, { id: "developer", label: t(`${K}.developer`), control: _jsx(RowValue, { children: brand?.developer ?? name }) }), _jsx(SettingsRow, { id: "category", label: t(`${K}.category`), control: _jsx(RowValue, { children: t(CATEGORY_LABEL_KEYS[category]) }) }), integration.availability === "beta" ? (_jsx(SettingsRow, { id: "status", label: t(`${CH}.status`), control: _jsx(Badge, { variant: "outline", children: t("mcpIntegrations.status.beta") }) })) : null, integration.url &&
++                                        : t(`${K}.callout.unavailable`) }) })] }), extended?.section ?? null, _jsxs(SettingsGroup, { id: "information", title: t(`${CH}.information`), children: [_jsx(SettingsRow, { id: "developer", label: t(`${K}.developer`), control: _jsx(RowValue, { children: brand?.developer ?? name }) }), _jsx(SettingsRow, { id: "category", label: t(`${K}.category`), control: _jsx(RowValue, { children: t(CATEGORY_LABEL_KEYS[category]) }) }), integration.availability === "beta" ? (_jsx(SettingsRow, { id: "status", label: t(`${CH}.status`), control: _jsx(Badge, { variant: "outline", children: t("mcpIntegrations.status.beta") }) })) : null, integration.url &&
+                         !unavailable &&
+                         !getMcpIntegrationApiFallback(integration) ? (_jsx(SettingsRow, { id: "server-url", label: t(`${K}.serverUrl`), control: _jsx(CopyField, { value: integration.url, label: t(`${K}.copyServerUrl`) }) })) : null, integration.docsUrl ? (_jsx(SettingsRow, { id: "documentation", label: t(`${CH}.documentation`), control: _jsx(ExternalRowLink, { href: integration.docsUrl, label: t(`${CH}.openDocs`) }) })) : null] }), _jsx(TokenDialog, { open: tokenOpen && signIn === "token" && !unavailable, onOpenChange: setTokenOpen, integration: integration, scope: scope, onCreateServer: (args) => mcp.createServer.mutateAsync(args) }), _jsx(McpIntegrationDialog, { open: setupOpen, onOpenChange: setSetupOpen, presentation: "modal", initialIntegrationId: setupOpen ? integration.id : null, defaultScope: scope, canCreateOrgMcp: mcp.canCreateOrgMcp, hasOrg: mcp.hasOrg, integrations: [integration], onCreateMcpServer: (args) => mcp.createServer.mutateAsync(args) }), _jsx(RemoveServerDialog, { server: removing, onOpenChange: (open) => {
+                     if (!open)
+diff --git a/dist/app/integrations/IntegrationsPage.d.ts b/dist/app/integrations/IntegrationsPage.d.ts
+index 27367304e69e7beaa93b6840454db0c16be79781..99afb5602c23226c43ccee72d0b9a1d24abcc53b 100644
+--- a/dist/app/integrations/IntegrationsPage.d.ts
++++ b/dist/app/integrations/IntegrationsPage.d.ts
+@@ -10,14 +10,43 @@ export declare function RemoveServerDialog({ server, onOpenChange, onRemove, }:
+     onOpenChange: (open: boolean) => void;
+     onRemove: (server: McpServer) => Promise<unknown>;
+ }): import("react").JSX.Element;
++/** Factory patch: a tile of the app's own in Recommended (not an MCP catalog entry). */
++export interface RecommendedIntegrationTile {
++    id: string;
++    name: string;
++    description?: string;
++    /** Extra words search matches, beside the name and description. */
++    keywords?: string;
++    logo: import("react").ReactNode;
++    href: string;
++    onOpen: () => void;
++    /** Shows the trailing plus; true unless set. */
++    connectable?: boolean;
++    /**
++     * Factory patch: the app's integration is set up. The tile also lists under Connected, with
++     * `detail` as its description, and reads Connected here in place of its plus.
++     */
++    connected?: {
++        detail?: string;
++    };
++}
+ export interface IntegrationsPageProps {
+     /** The app's display name, for the MCP server footnote. */
+     appName: string;
++    /**
++     * Factory patch: the app's Recommended section, in place of Builder.io's tile (which then
++     * shows only under Connected, once connected): its own tiles, then these catalog entries,
++     * which leave their categories.
++     */
++    recommended?: {
++        tiles?: readonly RecommendedIntegrationTile[];
++        integrationIds?: readonly string[];
++    };
+ }
+ /**
+  * Settings › Integrations with the redesign on: the tools the agent uses,
+  * Builder.io first, then the catalog by category (spec §5.4). Messaging
+  * channels and transactional email live elsewhere.
+  */
+-export declare function IntegrationsPage({ appName }: IntegrationsPageProps): import("react").JSX.Element;
++export declare function IntegrationsPage({ appName, recommended }: IntegrationsPageProps): import("react").JSX.Element;
+ //# sourceMappingURL=IntegrationsPage.d.ts.map
+\ No newline at end of file
+diff --git a/dist/app/integrations/IntegrationsPage.js b/dist/app/integrations/IntegrationsPage.js
+index 0f083a09a1c6dd380cf514bf800bee3ba2bb703b..b37e67d635024fe64a1d54e5f773bf16c2516e62 100644
+--- a/dist/app/integrations/IntegrationsPage.js
++++ b/dist/app/integrations/IntegrationsPage.js
+@@ -59,13 +59,14 @@ function isModifiedClick(event) {
+  * A catalog tile. It opens the integration's own page, so the whole tile is
+  * a link; the trailing plus only marks it as not connected yet.
+  */
+-function IntegrationTile({ name, description, logo, connectable, href, onOpen, }) {
++// Factory patch: `status` shows muted text (e.g. Connected) where a connectable tile shows its plus.
++function IntegrationTile({ name, description, logo, connectable, status, href, onOpen, }) {
+     return (_jsxs("a", { href: href, onClick: (event) => {
+             if (isModifiedClick(event))
+                 return;
+             event.preventDefault();
+             onOpen();
+-        }, "data-integration-tile": name, className: "flex min-w-0 items-center gap-3 rounded-lg p-2.5 text-start transition-colors hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", children: [logo, _jsxs("span", { className: "min-w-0 flex-1", children: [_jsx("span", { className: "block truncate text-sm font-medium text-foreground", children: name }), description ? (_jsx("span", { className: "block truncate text-xs leading-5 text-muted-foreground", children: description })) : null] }), connectable ? (_jsx("span", { "aria-hidden": "true", className: "flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground", children: _jsx(IconPlus, { className: "size-4" }) })) : null] }));
++        }, "data-integration-tile": name, className: "flex min-w-0 items-center gap-3 rounded-lg p-2.5 text-start transition-colors hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", children: [logo, _jsxs("span", { className: "min-w-0 flex-1", children: [_jsx("span", { className: "block truncate text-sm font-medium text-foreground", children: name }), description ? (_jsx("span", { className: "block truncate text-xs leading-5 text-muted-foreground", children: description })) : null] }), connectable ? (_jsx("span", { "aria-hidden": "true", className: "flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground", children: _jsx(IconPlus, { className: "size-4" }) })) : status ? (_jsx("span", { "data-integration-status": "", className: "shrink-0 text-xs text-muted-foreground", children: status })) : null] }));
+ }
+ function TileGrid({ children }) {
+     return (_jsx("div", { className: "-mx-2.5 grid grid-cols-1 gap-x-5 md:grid-cols-2", children: children }));
+@@ -146,7 +147,7 @@ function catalogLogo(integration, className) {
+  * Builder.io first, then the catalog by category (spec §5.4). Messaging
+  * channels and transactional email live elsewhere.
+  */
+-export function IntegrationsPage({ appName }) {
++export function IntegrationsPage({ appName, recommended }) {
+     const t = useT();
+     const { navigate } = useSettingsShell();
+     const [query, setQuery] = useState(initialQuery);
+@@ -177,10 +178,36 @@ export function IntegrationsPage({ appName }) {
+     const matchingServers = normalizedQuery
+         ? mcp.servers.filter((server) => server.name.toLowerCase().includes(normalizedQuery))
+         : mcp.servers;
+-    const builderMatches = !normalizedQuery ||
+-        `builder.io builder ${builderDescription}`
+-            .toLowerCase()
+-            .includes(normalizedQuery);
++    // Factory patch: an app's own Recommended (its tiles and catalog ids) replaces Builder.io's
++    // tile, in Recommended and in search; a connected Builder.io still lists under Connected.
++    const builderMatches = !recommended &&
++        (!normalizedQuery ||
++            `builder.io builder ${builderDescription}`
++                .toLowerCase()
++                .includes(normalizedQuery));
++    const recommendedIds = new Set(recommended?.integrationIds ?? []);
++    const recommendedTiles = recommended
++        ? [
++            ...(recommended.tiles ?? [])
++                .filter((tile) => !normalizedQuery ||
++                `${tile.name} ${tile.description ?? ""} ${tile.keywords ?? ""}`
++                    .toLowerCase()
++                    .includes(normalizedQuery))
++                .map((tile) => (_jsx(IntegrationTile, { name: tile.name, description: tile.description, logo: tile.logo, connectable: tile.connected ? false : tile.connectable ?? true, status: tile.connected ? t("integrations.connectedSection") : undefined, href: tile.href, onOpen: tile.onOpen }, `app:${tile.id}`))),
++            ...(normalizedQuery
++                ? []
++                : available
++                    .filter((integration) => recommendedIds.has(integration.id))
++                    .map(catalogTile)),
++        ]
++        : [];
++    // Factory patch: an app tile that says it is connected also lists under Connected, its detail
++    // as the description.
++    const appConnectedTiles = recommended && !normalizedQuery
++        ? (recommended.tiles ?? [])
++            .filter((tile) => tile.connected)
++            .map((tile) => (_jsx(IntegrationTile, { name: tile.name, description: tile.connected.detail ?? tile.description, logo: tile.logo, connectable: false, href: tile.href, onOpen: tile.onOpen }, `connected:${tile.id}`)))
++        : [];
+     const externalHostMatches = normalizedQuery.length > 0 && matchesMcpConnectHost(normalizedQuery);
+     const serverKey = (server) => `${server.scope}:${server.id}`;
+     const serverTiles = matchingServers.map((server) => {
+@@ -194,8 +221,9 @@ export function IntegrationsPage({ appName }) {
+     });
+     const builderLoading = builder.loading && !builder.status;
+     const builderUnreadable = !builder.status && !builder.loading;
+-    const showBuilderInConnected = builderConnected && builderMatches && !normalizedQuery;
+-    const hasConnected = showBuilderInConnected || serverTiles.length > 0;
++    // Factory patch: a connected Builder.io stays under Connected, so it can be removed.
++    const showBuilderInConnected = builderConnected && (builderMatches || !!recommended) && !normalizedQuery;
++    const hasConnected = showBuilderInConnected || serverTiles.length > 0 || appConnectedTiles.length > 0;
+     const showConnectedEmpty = !normalizedQuery &&
+         !hasConnected &&
+         !!builder.status &&
+@@ -205,10 +233,10 @@ export function IntegrationsPage({ appName }) {
+         window.history.pushState(null, "", mcpGuideHref);
+         window.dispatchEvent(new PopStateEvent("popstate"));
+     };
+-    const searchResults = normalizedQuery ? (available.length > 0 || builderMatches ? (_jsxs(TileGrid, { children: [builderMatches ? builderTile : null, available.map(catalogTile)] })) : !externalHostMatches && !hasConnected ? (_jsx(Empty, { "data-integrations-no-results": "", children: _jsxs(EmptyHeader, { children: [_jsx(EmptyMedia, { variant: "icon", children: _jsx(IconSearch, { "aria-hidden": "true" }) }), _jsx(EmptyDescription, { children: t(`${K}.noResults`) })] }) })) : null) : null;
+-    return (_jsxs("div", { className: "flex flex-col gap-8", "data-integrations-page": "", children: [_jsxs(InputGroup, { size: "sm", children: [_jsx(InputGroupInput, { type: "search", size: "sm", value: query, onChange: (event) => setQuery(event.target.value), placeholder: t("mcpIntegrations.searchPlaceholder"), "aria-label": t("mcpIntegrations.searchPlaceholder") }), _jsx(InputGroupAddon, { children: _jsx(IconSearch, { "aria-hidden": "true" }) })] }), !normalizedQuery && builderLoading ? (_jsxs(TileGroup, { children: [_jsx(Skeleton, { className: "mb-2.5 h-3.5 w-24" }), _jsx(TileGrid, { children: _jsx(TileSkeleton, {}) })] })) : !normalizedQuery && !builderConnected ? (_jsxs(TileGroup, { title: builderUnreadable ? undefined : t("integrations.recommended"), children: [_jsx(TileGrid, { children: builderTile }), builderUnreadable ? (_jsx(LoadFailedRow, { message: t(`${K}.builderStatusFailed`), retryLabel: t(`${K}.retry`), onRetry: () => void builder.refetch() })) : null] })) : null, mcp.serversQuery.isError ? (_jsxs(TileGroup, { title: t("integrations.connectedSection"), children: [showBuilderInConnected ? _jsx(TileGrid, { children: builderTile }) : null, _jsx(LoadFailedRow, { message: t(`${K}.serversLoadFailed`), retryLabel: t(`${K}.retry`), onRetry: () => void mcp.serversQuery.refetch() })] })) : hasConnected ? (_jsx(TileGroup, { title: t("integrations.connectedSection"), children: _jsxs(TileGrid, { children: [showBuilderInConnected ? builderTile : null, serverTiles] }) })) : showConnectedEmpty ? (_jsx(TileGroup, { title: t("integrations.connectedSection"), children: _jsx("div", { className: "overflow-hidden rounded-xl border border-border/70 bg-card", children: _jsxs(Empty, { "data-integrations-connected-empty": "", children: [_jsxs(EmptyHeader, { children: [_jsx(EmptyMedia, { variant: "icon", children: _jsx(IconPlugConnected, { "aria-hidden": "true" }) }), _jsx(EmptyTitle, { children: t(`${K}.connectedEmptyTitle`) }), _jsx(EmptyDescription, { children: t(`${K}.connectedEmptyDescription`) })] }), customEnabled ? (_jsx(EmptyContent, { children: _jsxs(Button, { type: "button", size: "sm", onClick: () => setCustomOpen(true), children: [_jsx(IconPlus, { "aria-hidden": "true" }), t(`${K}.addCustom`)] }) })) : null] }) }) })) : null, externalHostMatches ? (_jsx(TileGrid, { children: _jsx(IntegrationTile, { name: t("settings.mcpClientSetup"), description: t("settings.mcpClientSetupDescription"), logo: _jsx("span", { className: "flex size-9 shrink-0 items-center justify-center rounded-lg border border-border/70 bg-background text-muted-foreground", children: _jsx(IconTerminal2, { className: "size-[18px]", "aria-hidden": "true" }) }), connectable: true, href: mcpGuideHref, onOpen: openMcpGuide }) })) : null, normalizedQuery
++    const searchResults = normalizedQuery ? (available.length > 0 || builderMatches || recommendedTiles.length > 0 ? (_jsxs(TileGrid, { children: [builderMatches ? builderTile : null, recommendedTiles, available.map(catalogTile)] })) : !externalHostMatches && !hasConnected ? (_jsx(Empty, { "data-integrations-no-results": "", children: _jsxs(EmptyHeader, { children: [_jsx(EmptyMedia, { variant: "icon", children: _jsx(IconSearch, { "aria-hidden": "true" }) }), _jsx(EmptyDescription, { children: t(`${K}.noResults`) })] }) })) : null) : null;
++    return (_jsxs("div", { className: "flex flex-col gap-8", "data-integrations-page": "", children: [_jsxs(InputGroup, { size: "sm", children: [_jsx(InputGroupInput, { type: "search", size: "sm", value: query, onChange: (event) => setQuery(event.target.value), placeholder: t("mcpIntegrations.searchPlaceholder"), "aria-label": t("mcpIntegrations.searchPlaceholder") }), _jsx(InputGroupAddon, { children: _jsx(IconSearch, { "aria-hidden": "true" }) })] }), recommended ? (!normalizedQuery && recommendedTiles.length > 0 ? (_jsx(TileGroup, { id: "integrations-recommended", title: t("integrations.recommended"), children: _jsx(TileGrid, { children: recommendedTiles }) })) : null) : !normalizedQuery && builderLoading ? (_jsxs(TileGroup, { children: [_jsx(Skeleton, { className: "mb-2.5 h-3.5 w-24" }), _jsx(TileGrid, { children: _jsx(TileSkeleton, {}) })] })) : !normalizedQuery && !builderConnected ? (_jsxs(TileGroup, { title: builderUnreadable ? undefined : t("integrations.recommended"), children: [_jsx(TileGrid, { children: builderTile }), builderUnreadable ? (_jsx(LoadFailedRow, { message: t(`${K}.builderStatusFailed`), retryLabel: t(`${K}.retry`), onRetry: () => void builder.refetch() })) : null] })) : null, mcp.serversQuery.isError ? (_jsxs(TileGroup, { title: t("integrations.connectedSection"), children: [showBuilderInConnected || appConnectedTiles.length > 0 ? (_jsxs(TileGrid, { children: [appConnectedTiles, showBuilderInConnected ? builderTile : null] })) : null, _jsx(LoadFailedRow, { message: t(`${K}.serversLoadFailed`), retryLabel: t(`${K}.retry`), onRetry: () => void mcp.serversQuery.refetch() })] })) : hasConnected ? (_jsx(TileGroup, { title: t("integrations.connectedSection"), children: _jsxs(TileGrid, { children: [appConnectedTiles, showBuilderInConnected ? builderTile : null, serverTiles] }) })) : showConnectedEmpty ? (_jsx(TileGroup, { title: t("integrations.connectedSection"), children: _jsx("div", { className: "overflow-hidden rounded-xl border border-border/70 bg-card", children: _jsxs(Empty, { "data-integrations-connected-empty": "", children: [_jsxs(EmptyHeader, { children: [_jsx(EmptyMedia, { variant: "icon", children: _jsx(IconPlugConnected, { "aria-hidden": "true" }) }), _jsx(EmptyTitle, { children: t(`${K}.connectedEmptyTitle`) }), _jsx(EmptyDescription, { children: t(`${K}.connectedEmptyDescription`) })] }), customEnabled ? (_jsx(EmptyContent, { children: _jsxs(Button, { type: "button", size: "sm", onClick: () => setCustomOpen(true), children: [_jsx(IconPlus, { "aria-hidden": "true" }), t(`${K}.addCustom`)] }) })) : null] }) }) })) : null, externalHostMatches ? (_jsx(TileGrid, { children: _jsx(IntegrationTile, { name: t("settings.mcpClientSetup"), description: t("settings.mcpClientSetupDescription"), logo: _jsx("span", { className: "flex size-9 shrink-0 items-center justify-center rounded-lg border border-border/70 bg-background text-muted-foreground", children: _jsx(IconTerminal2, { className: "size-[18px]", "aria-hidden": "true" }) }), connectable: true, href: mcpGuideHref, onOpen: openMcpGuide }) })) : null, normalizedQuery
+                 ? searchResults
+-                : groupIntegrationsByCategory(available).map(({ category, integrations }) => {
++                : groupIntegrationsByCategory(available.filter((integration) => !recommendedIds.has(integration.id))).map(({ category, integrations }) => {
+                     const open = expanded.has(category);
+                     const shown = open
+                         ? integrations
+diff --git a/dist/app/settings/SettingsRow.js b/dist/app/settings/SettingsRow.js
+index aa55aa138b70d4993135787e544fd9f429b0998a..b0b8562386319318931706d7d702afa31e9e6f8a 100644
+--- a/dist/app/settings/SettingsRow.js
++++ b/dist/app/settings/SettingsRow.js
+@@ -1,7 +1,9 @@
+ import { jsx as _jsx, jsxs as _jsxs } from "react/jsx-runtime";
+ import { cn } from "@agent-native/toolkit/utils";
+ export function SettingsGroup({ id, title, description, variant = "default", className, children, }) {
+-    return (_jsxs("section", { id: id, className: cn("scroll-mt-16", className), children: [(title || description) && (_jsxs("header", { className: "mb-2.5", children: [title && (_jsx("h2", { className: "text-sm font-semibold text-foreground", children: title })), description && (_jsx("p", { className: "mt-1 text-xs leading-5 text-muted-foreground", children: description }))] })), _jsx("div", { className: cn("text-card-foreground", variant === "soft"
++    // ThinkWork Factory patch: Settings fills its pane, so a group of label-and-control rows keeps
++    // a readable width of its own.
++    return (_jsxs("section", { id: id, className: cn("max-w-[824px] scroll-mt-16", className), children: [(title || description) && (_jsxs("header", { className: "mb-2.5", children: [title && (_jsx("h2", { className: "text-sm font-semibold text-foreground", children: title })), description && (_jsx("p", { className: "mt-1 text-xs leading-5 text-muted-foreground", children: description }))] })), _jsx("div", { className: cn("text-card-foreground", variant === "soft"
+                     ? "rounded-xl bg-card p-1 shadow-sm"
+                     : "overflow-hidden rounded-xl border border-border/70 bg-card"), children: _jsx("div", { className: variant === "soft" ? "grid gap-1" : "divide-y divide-border/60", children: children }) })] }));
+ }
+diff --git a/dist/app/settings/shell/SettingsShell.js b/dist/app/settings/shell/SettingsShell.js
+index 76ab75108c62998c4c8383e9c94b431d9ba82181..7697fbc819d1ffca846394c50c008ed8fb933d27 100644
+--- a/dist/app/settings/shell/SettingsShell.js
++++ b/dist/app/settings/shell/SettingsShell.js
+@@ -38,6 +38,8 @@ const GROUP_LABEL_KEYS = {
+     connections: "agentChat.settingsShell.group.connections",
+     agent: "agentChat.settingsShell.group.agent",
+     organization: "agentChat.settingsShell.group.organization",
++    // ThinkWork Factory patch: the Platform group; its label comes from the app's catalog.
++    platform: "agentChat.settingsShell.group.platform",
+ };
+ const SETTINGS_ROUTE = STANDARD_APP_ROUTES.settings;
+ function readWindowLocation() {
+@@ -488,13 +490,13 @@ function SettingsShellContent({ appName, appIcon, appId: appIdProp, whatsNewMark
+     const pageProps = activePage
+         ? { pageId: activePage.id, sub: routeSub, context, bridge }
+         : null;
+-    return (_jsx(SettingsShellProvider, { value: shellContext, children: _jsxs("div", { "data-settings-shell": "", className: cn("flex h-full max-h-dvh min-h-0 w-full min-w-0 overflow-hidden bg-background", className), children: [_jsx("aside", { className: cn("hidden w-[252px] shrink-0 flex-col border-e border-sidebar-border bg-sidebar min-[760px]:flex", navClassName), children: nav }), _jsx(Sheet, { open: navOpen, onOpenChange: setNavOpen, children: _jsxs(SheetContent, { side: "left", showClose: false, overlayClassName: "min-[760px]:hidden", className: "flex w-[min(300px,86vw)] flex-col gap-0 bg-sidebar p-0 min-[760px]:hidden", children: [_jsx(SheetTitle, { className: "sr-only", children: t("agentChat.settingsShell.navLabel") }), nav] }) }), _jsxs("div", { className: cn("relative min-h-0 min-w-0 flex-1 overflow-y-auto", contentClassName), children: [_jsxs("header", { className: "sticky top-0 z-10 bg-background", children: [_jsxs("div", { className: "mx-auto flex h-[60px] w-full max-w-[824px] items-center gap-2 ps-4 pe-[max(2rem,calc(3.375rem_-_max(0px,(100%_-_824px)_/_2)))] min-[760px]:ps-8", children: [_jsx("button", { type: "button", onClick: () => setNavOpen(true), "aria-label": t("agentChat.settingsShell.openNav"), className: "-ms-2 inline-flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground min-[760px]:hidden", children: _jsx(IconMenu2, { className: "size-4", "aria-hidden": "true" }) }), _jsxs("nav", { "aria-label": t("agentChat.settingsShell.breadcrumbLabel"), className: "flex min-w-0 items-center gap-2 text-sm", children: [activePage && title ? (_jsxs(_Fragment, { children: [_jsx("a", { href: settingsPageHref(activePage.id), onClick: (event) => {
++    return (_jsx(SettingsShellProvider, { value: shellContext, children: _jsxs("div", { "data-settings-shell": "", className: cn("flex h-full max-h-dvh min-h-0 w-full min-w-0 overflow-hidden bg-background", className), children: [_jsx("aside", { className: cn("hidden w-[252px] shrink-0 flex-col border-e border-sidebar-border bg-sidebar min-[760px]:flex", navClassName), children: nav }), _jsx(Sheet, { open: navOpen, onOpenChange: setNavOpen, children: _jsxs(SheetContent, { side: "left", showClose: false, overlayClassName: "min-[760px]:hidden", className: "flex w-[min(300px,86vw)] flex-col gap-0 bg-sidebar p-0 min-[760px]:hidden", children: [_jsx(SheetTitle, { className: "sr-only", children: t("agentChat.settingsShell.navLabel") }), nav] }) }), _jsxs("div", { className: cn("relative min-h-0 min-w-0 flex-1 overflow-y-auto", contentClassName), children: [_jsxs("header", { className: "sticky top-0 z-10 bg-background", children: [_jsxs("div", { className: "flex h-[60px] w-full items-center gap-2 ps-4 pe-[3.375rem] min-[760px]:ps-8", children: [_jsx("button", { type: "button", onClick: () => setNavOpen(true), "aria-label": t("agentChat.settingsShell.openNav"), className: "-ms-2 inline-flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground min-[760px]:hidden", children: _jsx(IconMenu2, { className: "size-4", "aria-hidden": "true" }) }), _jsxs("nav", { "aria-label": t("agentChat.settingsShell.breadcrumbLabel"), className: "flex min-w-0 items-center gap-2 text-sm", children: [activePage && title ? (_jsxs(_Fragment, { children: [_jsx("a", { href: settingsPageHref(activePage.id), onClick: (event) => {
+                                                                 if (isModifiedClick(event))
+                                                                     return;
+                                                                 event.preventDefault();
+                                                                 navigate(activePage.id);
+                                                             }, className: "shrink-0 text-muted-foreground transition-colors hover:text-foreground", children: pageLabel(activePage) }), _jsx(IconChevronRight, { className: "size-3.5 shrink-0 text-muted-foreground", "aria-hidden": "true" }), _jsx("span", { "aria-current": "page", className: "truncate font-medium text-foreground", children: title })] })) : activePage ? (_jsx("span", { "aria-current": "page", className: "truncate font-medium text-foreground", children: pageLabel(activePage) })) : null, activePage && header?.badge ? (_jsx("span", { className: "flex shrink-0 items-center", children: header.badge })) : null] }), _jsx("div", { className: "ms-auto flex shrink-0 items-center gap-2", children: header?.action ??
+-                                                (PrimaryAction && pageProps ? (_jsx(PrimaryAction, { ...pageProps })) : null) })] }), _jsx("div", { className: "absolute end-3.5 top-3.5", children: _jsx(Suspense, { fallback: null, children: _jsx(AgentToggleButton, { showWhenOpen: true }) }) })] }), _jsx("div", { className: "mx-auto w-full max-w-[824px] px-4 pb-28 pt-1 min-[760px]:px-8", children: Page && pageProps ? (_jsx(Suspense, { fallback: _jsx(SettingsSkeleton, { lines: 3 }), children: _jsx(Page, { ...pageProps }, activePage.id) })) : null })] })] }) }));
++                                                (PrimaryAction && pageProps ? (_jsx(PrimaryAction, { ...pageProps })) : null) })] }), _jsx("div", { className: "absolute end-3.5 top-3.5", children: _jsx(Suspense, { fallback: null, children: _jsx(AgentToggleButton, { showWhenOpen: true }) }) })] }), _jsx("div", { className: "w-full px-4 pb-28 pt-1 min-[760px]:px-8", children: Page && pageProps ? (_jsx(Suspense, { fallback: _jsx(SettingsSkeleton, { lines: 3 }), children: _jsx(Page, { ...pageProps }, activePage.id) })) : null })] })] }) }));
+ }
+ function SettingsNav({ pages, activePageId, groupLabel, pageLabel, pageIcon, appName, returnHref, onReturn, enableSearch, searchIndex, unreadPageIds, onNavigate, }) {
+     const t = useT();
+@@ -539,6 +541,7 @@ function SettingsNav({ pages, activePageId, groupLabel, pageLabel, pageIcon, app
+     }, [pages]);
+     const renderItem = (page) => {
+         const Icon = pageIcon(page);
++        const NavBadge = page.navBadge;
+         const selected = page.id === activePageId;
+         const href = page.href
+             ? appMountedPath(page.href, SETTINGS_ROUTE)
+@@ -550,7 +553,9 @@ function SettingsNav({ pages, activePageId, groupLabel, pageLabel, pageIcon, app
+                 onNavigate(page.id);
+             }, className: cn("flex h-[30px] items-center gap-2 rounded-md px-2 text-[13px] font-medium transition-colors", selected
+                 ? "bg-sidebar-accent text-sidebar-accent-foreground"
+-                : "text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground"), children: [_jsx(Icon, { className: cn("size-4 shrink-0", selected ? "text-foreground" : "text-muted-foreground") }), _jsx("span", { className: "truncate", children: pageLabel(page) }), unreadPageIds.includes(page.id) ? (_jsx("span", { role: "img", "aria-label": t("agentChat.settingsShell.unread"), className: "ms-auto size-1.5 shrink-0 rounded-full bg-primary" })) : null] }, page.id));
++                : "text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground"), children: [_jsx(Icon, { className: cn("size-4 shrink-0", selected ? "text-foreground" : "text-muted-foreground") }), _jsx("span", { className: "truncate", children: pageLabel(page) }),
++            // ThinkWork Factory patch: a page's own badge (`navBadge`) at the row's end, where the unread dot sits.
++            NavBadge ? (_jsx("span", { className: "ms-auto flex shrink-0 items-center", children: _jsx(NavBadge, {}) })) : unreadPageIds.includes(page.id) ? (_jsx("span", { role: "img", "aria-label": t("agentChat.settingsShell.unread"), className: "ms-auto size-1.5 shrink-0 rounded-full bg-primary" })) : null] }, page.id));
+     };
+     const searching = enableSearch && query.trim().length > 0;
+     return (_jsxs("div", { className: "flex min-h-0 flex-1 flex-col", children: [_jsxs("div", { className: "shrink-0 px-2.5 pt-3", children: [_jsxs("a", { href: returnHref, onClick: (event) => {
+diff --git a/dist/app/settings/shell/SettingsShellSkeleton.js b/dist/app/settings/shell/SettingsShellSkeleton.js
+index 01767f08316ca54c41773823456911fe7edd78d5..ddfbe405df34785cec2fa1fb11dc4301edbee82c 100644
+--- a/dist/app/settings/shell/SettingsShellSkeleton.js
++++ b/dist/app/settings/shell/SettingsShellSkeleton.js
+@@ -8,6 +8,6 @@ const ITEM_WIDTHS = ["w-24", "w-20", "w-28", "w-16"];
+ /** The Settings shell's geometry while the flag, role, or page is resolving. */
+ export function SettingsShellSkeleton({ className }) {
+     const t = useT();
+-    return (_jsxs("div", { role: "status", "aria-busy": "true", "aria-label": t("agentChat.settingsShell.loading"), className: cn("flex h-full max-h-dvh min-h-0 w-full min-w-0 overflow-hidden bg-background", className), children: [_jsxs("div", { "aria-hidden": "true", className: "hidden w-[252px] shrink-0 flex-col gap-1 border-e border-sidebar-border bg-sidebar px-2.5 pt-3 min-[760px]:flex", children: [_jsx(Skeleton, { className: "h-[30px] w-32" }), _jsx(Skeleton, { className: "mt-2 h-8 w-full" }), NAV_GROUPS.map((count, group) => (_jsxs("div", { className: "mt-4 flex flex-col gap-1", children: [_jsx(Skeleton, { className: "mx-2 mb-1 h-3 w-16" }), Array.from({ length: count }, (_, item) => (_jsxs("div", { className: "flex h-[30px] items-center gap-2 px-2", children: [_jsx(Skeleton, { className: "size-4 shrink-0" }), _jsx(Skeleton, { className: cn("h-3", ITEM_WIDTHS[(group + item) % ITEM_WIDTHS.length]) })] }, item)))] }, group)))] }), _jsx("div", { className: "min-w-0 flex-1 overflow-hidden", children: _jsxs("div", { className: "mx-auto w-full max-w-[824px] px-4 min-[760px]:px-8", children: [_jsx("div", { className: "flex h-[60px] items-center", "aria-hidden": "true", children: _jsx(Skeleton, { className: "h-4 w-28" }) }), _jsx(SettingsSkeleton, { lines: 3, "aria-hidden": "true" })] }) })] }));
++    return (_jsxs("div", { role: "status", "aria-busy": "true", "aria-label": t("agentChat.settingsShell.loading"), className: cn("flex h-full max-h-dvh min-h-0 w-full min-w-0 overflow-hidden bg-background", className), children: [_jsxs("div", { "aria-hidden": "true", className: "hidden w-[252px] shrink-0 flex-col gap-1 border-e border-sidebar-border bg-sidebar px-2.5 pt-3 min-[760px]:flex", children: [_jsx(Skeleton, { className: "h-[30px] w-32" }), _jsx(Skeleton, { className: "mt-2 h-8 w-full" }), NAV_GROUPS.map((count, group) => (_jsxs("div", { className: "mt-4 flex flex-col gap-1", children: [_jsx(Skeleton, { className: "mx-2 mb-1 h-3 w-16" }), Array.from({ length: count }, (_, item) => (_jsxs("div", { className: "flex h-[30px] items-center gap-2 px-2", children: [_jsx(Skeleton, { className: "size-4 shrink-0" }), _jsx(Skeleton, { className: cn("h-3", ITEM_WIDTHS[(group + item) % ITEM_WIDTHS.length]) })] }, item)))] }, group)))] }), _jsx("div", { className: "min-w-0 flex-1 overflow-hidden", children: _jsxs("div", { className: "w-full px-4 min-[760px]:px-8", children: [_jsx("div", { className: "flex h-[60px] items-center", "aria-hidden": "true", children: _jsx(Skeleton, { className: "h-4 w-28" }) }), _jsx(SettingsSkeleton, { lines: 3, "aria-hidden": "true" })] }) })] }));
+ }
+ //# sourceMappingURL=SettingsShellSkeleton.js.map
+\ No newline at end of file
+diff --git a/dist/app/settings/shell/core-pages.js b/dist/app/settings/shell/core-pages.js
+index 3c2147cddea3d4c6c44c2eb735bad4d68c0c5bc4..d16ba043b1f4bf02e945dfd65511cbd43d9701c0 100644
+--- a/dist/app/settings/shell/core-pages.js
++++ b/dist/app/settings/shell/core-pages.js
+@@ -287,7 +287,6 @@ export const CORE_SETTINGS_PAGES = [
+         component: lazy(() => import("./pages/instructions.js")),
+         legacyTabIds: ["agent:resources:instructions"],
+         keywords: "instructions agents md behavior",
+-        searchEntries: [fromDispatchSearchEntry],
+     }),
+     defineSettingsPage({
+         id: "personalization",
+@@ -328,7 +327,6 @@ export const CORE_SETTINGS_PAGES = [
+         component: lazy(() => import("./pages/skills.js")),
+         legacyTabIds: ["agent:resources:skills"],
+         keywords: "skills capabilities workflows add upload skill file",
+-        searchEntries: [fromDispatchSearchEntry],
+     }),
+     defineSettingsPage({
+         id: "files",
+@@ -339,7 +337,6 @@ export const CORE_SETTINGS_PAGES = [
+         component: lazy(() => import("./pages/files.js")),
+         legacyTabIds: ["agent:resources", "agent:resources:files"],
+         keywords: "files uploads documents context resources upload create file",
+-        searchEntries: [fromDispatchSearchEntry],
+     }),
+     defineSettingsPage({
+         id: "sub-agents",
+diff --git a/dist/app/settings/shell/pages/files.js b/dist/app/settings/shell/pages/files.js
+index b35993af53f6c6d14630bc60f4f4e09654156ca0..be16e5551efcac891b1f2443e10224ebac681f61 100644
+--- a/dist/app/settings/shell/pages/files.js
++++ b/dist/app/settings/shell/pages/files.js
+@@ -3,12 +3,11 @@ import { useT } from "@agent-native/core/client/i18n";
+ import { IconFolder } from "@tabler/icons-react";
+ import { useMemo } from "react";
+ import { useSettingsPageHeader } from "../context.js";
+-import { AddFileMenu, ResourceSettingsPage, useDispatchGroup, useOpenResourceRef, useOrganizationResourceAccess, } from "./resource-settings-page.js";
++import { AddFileMenu, ResourceSettingsPage, useOpenResourceRef, useOrganizationResourceAccess, } from "./resource-settings-page.js";
+ export default function FilesSettingsPage() {
+     const t = useT();
+     const { ref, open } = useOpenResourceRef();
+     const { canEditOrg } = useOrganizationResourceAccess();
+-    const dispatchGroup = useDispatchGroup("files");
+     const header = useMemo(() => ({
+         action: (_jsx(AddFileMenu, { scope: "personal", placement: "header", onCreated: open })),
+     }), [open]);
+@@ -32,8 +31,7 @@ export default function FilesSettingsPage() {
+             emptyAction: (_jsx(AddFileMenu, { scope: "shared", placement: "empty", onCreated: open })),
+             action: canEditOrg ? (_jsx(AddFileMenu, { scope: "shared", placement: "group", onCreated: open })) : undefined,
+         },
+-        dispatchGroup,
+-    ], [canEditOrg, dispatchGroup, open, t]);
++    ], [canEditOrg, open, t]);
+     return (_jsx(ResourceSettingsPage, { view: "files", groups: groups, openResourceRef: ref }));
+ }
+ //# sourceMappingURL=files.js.map
+\ No newline at end of file
+diff --git a/dist/app/settings/shell/pages/instructions.js b/dist/app/settings/shell/pages/instructions.js
+index 85ad7f6caa468055883c45f0876b62ba1881b6f3..f906ceb656efb66e83dacf67e8e1f7011db6ca6e 100644
+--- a/dist/app/settings/shell/pages/instructions.js
++++ b/dist/app/settings/shell/pages/instructions.js
+@@ -2,13 +2,12 @@ import { Fragment as _Fragment, jsx as _jsx, jsxs as _jsxs } from "react/jsx-run
+ import { useT } from "@agent-native/core/client/i18n";
+ import { IconFileText } from "@tabler/icons-react";
+ import { useMemo, useState } from "react";
+-import { EmptyActionButton, InstructionsDialog, ResourceSettingsPage, useDispatchGroup, useOpenResourceRef, useOrganizationResourceAccess, } from "./resource-settings-page.js";
++import { EmptyActionButton, InstructionsDialog, ResourceSettingsPage, useOpenResourceRef, useOrganizationResourceAccess, } from "./resource-settings-page.js";
+ export default function InstructionsSettingsPage() {
+     const t = useT();
+     const { ref } = useOpenResourceRef();
+     const { orgName } = useOrganizationResourceAccess();
+     const [adding, setAdding] = useState(false);
+-    const dispatchGroup = useDispatchGroup("instructions");
+     const groups = useMemo(() => [
+         {
+             id: "personal",
+@@ -28,8 +27,7 @@ export default function InstructionsSettingsPage() {
+                 org: orgName || t("agentChat.settingsResources.organization"),
+             }),
+         },
+-        dispatchGroup,
+-    ], [dispatchGroup, orgName, t]);
++    ], [orgName, t]);
+     return (_jsxs(_Fragment, { children: [_jsx(ResourceSettingsPage, { view: "instructions", groups: groups, openResourceRef: ref }), _jsx(InstructionsDialog, { open: adding, onOpenChange: setAdding })] }));
+ }
+ //# sourceMappingURL=instructions.js.map
+\ No newline at end of file
+diff --git a/dist/app/settings/shell/pages/skills.js b/dist/app/settings/shell/pages/skills.js
+index 9b3bd4326f57e7af320c1a28fcb8c618a91c9fe1..75bac8b166e792c4608d7a344c7772bfae060aa0 100644
+--- a/dist/app/settings/shell/pages/skills.js
++++ b/dist/app/settings/shell/pages/skills.js
+@@ -3,12 +3,11 @@ import { useT } from "@agent-native/core/client/i18n";
+ import { IconBolt } from "@tabler/icons-react";
+ import { useMemo } from "react";
+ import { useSettingsPageHeader } from "../context.js";
+-import { AddSkillMenu, ResourceSettingsPage, useDispatchGroup, useOpenResourceRef, useOrganizationResourceAccess, } from "./resource-settings-page.js";
++import { AddSkillMenu, ResourceSettingsPage, useOpenResourceRef, useOrganizationResourceAccess, } from "./resource-settings-page.js";
+ export default function SkillsSettingsPage() {
+     const t = useT();
+     const { ref, open } = useOpenResourceRef();
+     const { canEditOrg } = useOrganizationResourceAccess();
+-    const dispatchGroup = useDispatchGroup("skills");
+     const header = useMemo(() => ({
+         action: (_jsx(AddSkillMenu, { scope: "personal", placement: "header", onCreated: open })),
+     }), [open]);
+@@ -32,8 +31,7 @@ export default function SkillsSettingsPage() {
+             emptyAction: (_jsx(AddSkillMenu, { scope: "shared", placement: "empty", onCreated: open })),
+             action: canEditOrg ? (_jsx(AddSkillMenu, { scope: "shared", placement: "group", onCreated: open })) : undefined,
+         },
+-        dispatchGroup,
+-    ], [canEditOrg, dispatchGroup, open, t]);
++    ], [canEditOrg, open, t]);
+     return (_jsx(ResourceSettingsPage, { view: "skills", groups: groups, openResourceRef: ref }));
+ }
+ //# sourceMappingURL=skills.js.map
+\ No newline at end of file
+diff --git a/dist/app/settings/shell/registry.d.ts b/dist/app/settings/shell/registry.d.ts
+index 9d66d25e0dcde9f08b9e3f5b73ef383e6e996a85..00bc8d882650db9e2cd2444e59827ad3f81fd78c 100644
+--- a/dist/app/settings/shell/registry.d.ts
++++ b/dist/app/settings/shell/registry.d.ts
+@@ -5,8 +5,8 @@ import type { ComponentType } from "react";
+ import type { SettingsBridge } from "./bridge.js";
+ import type { SettingsPageIcon } from "./types.js";
+ export type { SettingsPageIcon } from "./types.js";
+-/** Nav groups, top to bottom. */
+-export declare const SETTINGS_PAGE_GROUPS: readonly ["account", "app", "connections", "agent", "organization"];
++/** Nav groups, top to bottom. ThinkWork Factory patch: Platform first, then Organization, Account last. */
++export declare const SETTINGS_PAGE_GROUPS: readonly ["platform", "organization", "app", "connections", "agent", "account"];
+ export type SettingsPageGroup = (typeof SETTINGS_PAGE_GROUPS)[number];
+ export { SETTINGS_PAGE_IDS, type CoreSettingsPageId, } from "@agent-native/core/navigation/settings-redirects";
+ /** Settings opens here unless a link names a page (spec §3.2). */
+@@ -75,6 +75,11 @@ export interface SettingsPageDefinition {
+     href?: string;
+     /** Extra search terms for the page itself. */
+     keywords?: string;
++    /**
++     * ThinkWork Factory patch: drawn at the end of the page's nav row, where the unread dot sits; it
++     * renders nothing to show no badge.
++     */
++    navBadge?: ComponentType;
+ }
+ export declare function defineSettingsPage(definition: SettingsPageDefinition): SettingsPageDefinition;
+ /**
+diff --git a/dist/app/settings/shell/registry.js b/dist/app/settings/shell/registry.js
+index 12dd29902f68b27052f9b3d6b8c33264f89b3bd8..6f716e12cb9f825d18fbbb7000fc8fe48c3e5810 100644
+--- a/dist/app/settings/shell/registry.js
++++ b/dist/app/settings/shell/registry.js
+@@ -1,10 +1,11 @@
+-/** Nav groups, top to bottom. */
++/** Nav groups, top to bottom. ThinkWork Factory patch: Platform first, then Organization, Account last. */
+ export const SETTINGS_PAGE_GROUPS = [
+-    "account",
++    "platform",
++    "organization",
+     "app",
+     "connections",
+     "agent",
+-    "organization",
++    "account",
+ ];
+ // Page ids live with the redirect table so server code (the agent's
+ // `open-settings-page`, template `navigate` actions) can name them too.
+diff --git a/dist/app/shared/CommandMenu.d.ts b/dist/app/shared/CommandMenu.d.ts
+index 4e3cb0ca55c7a964bce44ca350a6a957a88b232f..571c1b88f4f6101c2f07a6ac4742f78b554c84e8 100644
+--- a/dist/app/shared/CommandMenu.d.ts
++++ b/dist/app/shared/CommandMenu.d.ts
+@@ -65,8 +65,10 @@ export interface CommandMenuProps {
+     changelogLabel?: string;
+     changelogKey?: string;
+     showAbout?: boolean;
++    /** ThinkWork Factory patch: false leaves out the built-in Settings row. Default true. */
++    showSettings?: boolean;
+ }
+-export declare function CommandMenu({ open, onOpenChange, children, renderResults, renderContent, placeholder, inputLabel, emptyText: _emptyText, showAgentFallback, chatStorageKey, clearSearchOnEscape, onCloseAutoFocus, className, changelog, changelogLabel, changelogKey, showAbout: showAboutProp, }: CommandMenuProps): React.JSX.Element;
++export declare function CommandMenu({ open, onOpenChange, children, renderResults, renderContent, placeholder, inputLabel, emptyText: _emptyText, showAgentFallback, chatStorageKey, clearSearchOnEscape, onCloseAutoFocus, className, changelog, changelogLabel, changelogKey, showAbout: showAboutProp, showSettings, }: CommandMenuProps): React.JSX.Element;
+ export declare namespace CommandMenu {
+     export { CommandGroup as Group };
+     export { CommandItem as Item };
+diff --git a/dist/app/shared/CommandMenu.js b/dist/app/shared/CommandMenu.js
+index b4c01f3ab7f579a6bda2ee6a4eb43089ef996d18..9e8588731598057496911bd6a95159094972d35d 100644
+--- a/dist/app/shared/CommandMenu.js
++++ b/dist/app/shared/CommandMenu.js
+@@ -126,7 +126,7 @@ function isApplePlatform() {
+     return (typeof navigator !== "undefined" &&
+         /Mac|iPhone|iPad/.test(navigator.userAgent));
+ }
+-export function CommandMenu({ open, onOpenChange, children, renderResults, renderContent, placeholder = "Type a command or ask AI...", inputLabel = placeholder, emptyText: _emptyText = "No commands found.", showAgentFallback = true, chatStorageKey, clearSearchOnEscape = false, onCloseAutoFocus, className, changelog, changelogLabel = "What's new", changelogKey, showAbout: showAboutProp, }) {
++export function CommandMenu({ open, onOpenChange, children, renderResults, renderContent, placeholder = "Type a command or ask AI...", inputLabel = placeholder, emptyText: _emptyText = "No commands found.", showAgentFallback = true, chatStorageKey, clearSearchOnEscape = false, onCloseAutoFocus, className, changelog, changelogLabel = "What's new", changelogKey, showAbout: showAboutProp, showSettings = true, }) {
+     const [search, setSearch] = useState("");
+     const models = useChatModels({
+         enabled: open && showAgentFallback,
+@@ -234,11 +234,13 @@ export function CommandMenu({ open, onOpenChange, children, renderResults, rende
+             .includes(search.toLowerCase());
+     const showAboutRow = showAbout && aboutRowMatches;
+     const settingsLabel = t("settingsShortcut.command");
+-    const showSettingsRow = !search ||
++    // ThinkWork Factory patch (pending upstream): `showSettings={false}` leaves out the built-in
++    // Settings row and its separator, for a person the app keeps out of Settings.
++    const showSettingsRow = showSettings && (!search ||
+         [settingsLabel, ...SETTINGS_SEARCH_TERMS]
+             .join(" ")
+             .toLowerCase()
+-            .includes(search.toLowerCase());
++            .includes(search.toLowerCase()));
+     const handleOpenSettings = useCallback(() => {
+         onOpenChange(false);
+         openSettingsPage();
+diff --git a/dist/composer/ComposerContextMenu.js b/dist/composer/ComposerContextMenu.js
+index 8bfb7defe728594a9a20f6beeb536eb944f0b85e..dc23d1f17a0121034d583d6ff04d9ee135eb94b3 100644
+--- a/dist/composer/ComposerContextMenu.js
++++ b/dist/composer/ComposerContextMenu.js
+@@ -1,7 +1,7 @@
+ import { Fragment as _Fragment, jsx as _jsx, jsxs as _jsxs } from "react/jsx-runtime";
+ import { IconFile, IconPlus, IconTextRecognition } from "@tabler/icons-react";
+ import { useCallback, useEffect, useRef, useState, } from "react";
+-import { Button } from "../ui/button.js";
++import { ButtonBase } from "../ui/button.js";
+ import { DropdownMenu, DropdownMenuContent, DropdownMenuCheckboxItem, DropdownMenuGroup, DropdownMenuItem, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger, } from "../ui/dropdown-menu.js";
+ import { Skeleton } from "../ui/skeleton.js";
+ import { Tooltip, TooltipContent, TooltipTrigger } from "../ui/tooltip.js";
+@@ -341,12 +341,14 @@ export function ComposerContextMenu({ items, menuActionItems = [], loading, erro
+                     selectAction(entry);
+                 }, children: _jsx(ContextEntryLabel, { ...entry }) }, entry.id));
+         }) }));
++    // Factory patch: the trigger is the plain button. A design system's ActionButton takes only the
++    // props it knows and drops the pointer and key handlers the menu opens from.
+     return (_jsxs(_Fragment, { children: [addAttachment && (_jsx("input", { ref: inputRef, type: "file", multiple: true, accept: attachmentAccept, hidden: true, onChange: (event) => {
+                     const files = Array.from(event.target.files ?? []);
+                     event.target.value = "";
+                     setError(null);
+                     void Promise.all(files.map((file) => Promise.resolve().then(() => addAttachment(file)))).catch(reportError);
+-                } })), _jsxs(DropdownMenu, { open: open, onOpenChange: changeOpen, dir: placement.direction, children: [_jsxs(Tooltip, { open: triggerTooltipOpen && !contextButtonTooltipDisabled, onOpenChange: setTriggerTooltipOpen, children: [_jsx(TooltipTrigger, { asChild: true, children: _jsx(DropdownMenuTrigger, { asChild: true, children: _jsx(Button, { ref: triggerRef, type: "button", variant: "ghost", size: "icon", className: "size-7 shrink-0", "data-agent-composer-slot": "plus-button", disabled: disabled, "aria-label": label, onClick: (event) => event.stopPropagation(), children: _jsx(IconPlus, {}) }) }) }), _jsx(TooltipContent, { children: label })] }), _jsx(DropdownMenuContent, { align: "start", side: placement.side, sideOffset: placement.sideOffset, alignOffset: placement.alignOffset, collisionPadding: 12, style: {
++                } })), _jsxs(DropdownMenu, { open: open, onOpenChange: changeOpen, dir: placement.direction, children: [_jsxs(Tooltip, { open: triggerTooltipOpen && !contextButtonTooltipDisabled, onOpenChange: setTriggerTooltipOpen, children: [_jsx(TooltipTrigger, { asChild: true, children: _jsx(DropdownMenuTrigger, { asChild: true, children: _jsx(ButtonBase, { ref: triggerRef, type: "button", variant: "ghost", size: "icon", className: "size-7 shrink-0", "data-agent-composer-slot": "plus-button", disabled: disabled, "aria-label": label, onClick: (event) => event.stopPropagation(), children: _jsx(IconPlus, {}) }) }) }), _jsx(TooltipContent, { children: label })] }), _jsx(DropdownMenuContent, { align: "start", side: placement.side, sideOffset: placement.sideOffset, alignOffset: placement.alignOffset, collisionPadding: 12, style: {
+                             maxHeight: placement.maxHeight,
+                             boxShadow: "none",
+                         }, className: "@container flex w-64 max-w-[calc(100vw-24px)] flex-col p-1 data-[state=open]:fade-in-100 data-[state=closed]:fade-out-100", "data-agent-native-composer-popover": "true", onCloseAutoFocus: (event) => {
+diff --git a/dist/composer/MentionPopover.js b/dist/composer/MentionPopover.js
+index fc12693f15f6bba062d4c1eebdab1390c35b73b5..b74bb2af3d028b7e787b1c5fb809fc4a907310a0 100644
+--- a/dist/composer/MentionPopover.js
++++ b/dist/composer/MentionPopover.js
+@@ -160,7 +160,7 @@ export const MentionPopover = forwardRef(function MentionPopover(props, ref) {
+                         16)),
+                     width: Math.min(position.width ?? 640, window.innerWidth - 32),
+                     maxHeight: Math.max(0, Math.min(440, position.top - COMPOSER_POPOVER_GAP - 16)),
+-                }, children: isLoading && itemCount === 0 ? (_jsx(LoadingSkeleton, {})) : itemCount === 0 ? (_jsx("div", { className: "px-3 py-4 text-center text-xs text-muted-foreground", children: type === "@" ? (query ? (t("agentChat.mentions.noResults", {
++                }, children: [isLoading && itemCount === 0 ? (_jsx(LoadingSkeleton, {})) : itemCount === 0 ? (_jsx("div", { className: "px-3 py-4 text-center text-xs text-muted-foreground", children: type === "@" ? (query ? (t("agentChat.mentions.noResults", {
+                         defaultValue: "No results found",
+                     })) : (t("agentChat.mentions.typeToSearch", {
+                         defaultValue: "Type to search...",
+@@ -197,7 +197,9 @@ export const MentionPopover = forwardRef(function MentionPopover(props, ref) {
+                                                                     ? "bg-muted text-foreground"
+                                                                     : "hover:bg-accent/50"}`, onMouseEnter: () => setSelectedIndex(i), onClick: () => onSelectSkill(skill), children: [_jsx(IconStack2, { ...iconProps }), _jsx("span", { className: "min-w-0 truncate text-[13px] font-medium leading-4", children: skill.name }), skill.description && (_jsx("span", { "data-mention-description": true, className: "ms-auto max-w-[60%] shrink-0 truncate text-[13px] leading-4 text-muted-foreground", children: skill.description }))] }) }, skill.path));
+                                                     }) })] }))] }));
+-                            })()] })) })] }));
++                            })()] })), _jsx("div", { "data-agent-native-mention-legend": "true", className: "sticky bottom-0 mt-1 border-t border-border/60 bg-popover px-3 py-1.5 text-[11px] text-muted-foreground", children: t("agentChat.mentions.keyLegend", {
++                        defaultValue: "↑↓ select · Enter insert · Esc close",
++                    }) })] })] }));
+     return createPortal(content, document.body);
+ });
+ //# sourceMappingURL=MentionPopover.js.map
+\ No newline at end of file
+diff --git a/dist/composer/PromptComposer.js b/dist/composer/PromptComposer.js
+index bc4582d11e27c73f4d9dfb20b1c6487819abf1d4..c67802161dbd6892cf6ae77704f0f3fa8299cf5e 100644
+--- a/dist/composer/PromptComposer.js
++++ b/dist/composer/PromptComposer.js
+@@ -192,10 +192,14 @@ function AttachmentChip({ attachment, onRemove, }) {
+         return _jsx(PastedTextChip, { attachment: attachment, onRemove: onRemove });
+     }
+     if (src) {
+-        return (_jsxs(_Fragment, { children: [_jsxs("div", { className: "relative inline-flex", children: [_jsx("button", { type: "button", onClick: () => setPreviewOpen(true), "aria-label": t("agentChat.composer.previewAttachment", {
++        // Factory patch: the image's name sits in its button, hidden, for a host whose stylesheet
++        // draws an image as a chip with its name. A pasted or dropped image's name loses the
++        // composer's unique prefix (`TiptapComposer`'s `uniqueName`).
++        const imageName = attachment.name.replace(/^\d{13}-[a-z0-9]+-/, "");
++        return (_jsxs(_Fragment, { children: [_jsxs("div", { className: "agent-composer-attachment-thumb relative inline-flex", children: [_jsxs("button", { type: "button", onClick: () => setPreviewOpen(true), "aria-label": t("agentChat.composer.previewAttachment", {
+                                 name: attachment.name,
+                                 defaultValue: `Preview ${attachment.name}`,
+-                            }), className: "agent-composer-attachment-image group flex h-16 min-w-16 max-w-28 cursor-zoom-in items-center justify-center overflow-hidden rounded-lg border border-border/70 bg-muted/50", children: _jsx("img", { src: src, alt: attachment.name, className: "max-h-full max-w-full object-contain p-1" }) }), _jsx("button", { type: "button", onClick: () => onRemove(attachment.id), "aria-label": t("agentChat.composer.removeAttachment", {
++                            }), className: "agent-composer-attachment-image group flex h-16 min-w-16 max-w-28 cursor-zoom-in items-center justify-center overflow-hidden rounded-lg border border-border/70 bg-muted/50", children: [_jsx("img", { src: src, alt: attachment.name, className: "max-h-full max-w-full object-contain p-1" }), _jsx("span", { className: "agent-composer-attachment-name hidden min-w-0 truncate", children: imageName })] }), _jsx("button", { type: "button", onClick: () => onRemove(attachment.id), "aria-label": t("agentChat.composer.removeAttachment", {
+                                 name: attachment.name,
+                                 defaultValue: `Remove ${attachment.name}`,
+                             }), className: "absolute end-1 top-1 flex h-5 w-5 cursor-pointer items-center justify-center rounded-full border border-border/60 bg-background/90 text-muted-foreground hover:text-foreground", children: _jsx(IconX, { className: "h-3 w-3" }) })] }), previewOpen ? (_jsx(ImagePreviewLightbox, { src: src, alt: attachment.name, onClose: () => setPreviewOpen(false) })) : null] }));
+diff --git a/dist/composer/TiptapComposer.js b/dist/composer/TiptapComposer.js
+index b4e24b60af36a5465a4e13331431351af1d5f400..6012a45554779ca3e7c209d80b96827815b5dff1 100644
+--- a/dist/composer/TiptapComposer.js
++++ b/dist/composer/TiptapComposer.js
+@@ -21,7 +21,7 @@ import { MentionItemMedia } from "./MentionItemMedia.js";
+ import { MentionPopover } from "./MentionPopover.js";
+ import { filterModelGroupsForAgent, isClaudeCodeAgentId, resolvePreferredAgentModel, } from "./model-selection.js";
+ import { createPastedAttachmentFile, readClipboardPaste, shouldConvertClipboardToAttachment, } from "./pasted-text.js";
+-import { AGENT_CHAT_INSERT_REFERENCE_EVENT, AGENT_CHAT_INSERT_REFERENCE_MESSAGE_TYPE, DEFAULT_REASONING_EFFORT, formatPromptContextItems, getReasoningEffortOptionsForModel, getComposerReferenceEventTarget, reasoningEffortLabel, resolveReasoningEffortSelection, useComposerRuntimeAdapters, } from "./runtime-adapters.js";
++import { AGENT_CHAT_INSERT_REFERENCE_EVENT, AGENT_CHAT_INSERT_REFERENCE_MESSAGE_TYPE, DEFAULT_REASONING_EFFORT, formatPromptContextItems, getReasoningEffortOptionsForModel, getComposerReferenceEventTarget, reasoningEffortLabel, resolveReasoningEffortSelection, useComposerRuntimeAdapters, useHiddenMentionRefTypes, } from "./runtime-adapters.js";
+ import { useMentionSearch } from "./use-mention-search.js";
+ import { useSkills } from "./use-skills.js";
+ import { RealtimeVoiceModeBoundary } from "./useRealtimeVoiceMode.js";
+@@ -1470,11 +1470,13 @@ export function TiptapComposer({ placeholder, ariaLabel, disabled = false, isRef
+     planModeDisabledRef.current = planModeDisabled;
+     const { items: mentionItems, isLoading: mentionsLoading, error: mentionsError, retry: retryMentions, settledQuery: settledMentionQuery, } = useMentionSearch(popover?.type === "@" ? popover.query : "", includeDefaultMentionSearch && (contextMenuOpen || popover?.type === "@"));
+     const mentionQuery = popover?.type === "@" ? popover.query : "";
++    // Factory patch: the default search's kinds a host hides (George's side chat: people).
++    const hiddenMentionRefTypes = useHiddenMentionRefTypes();
+     const filteredMentionItems = useMemo(() => filterMentionItemsForSlots([
+         // Host items arrive unfiltered; the default search filters itself.
+         ...hostMentionItems.filter((item) => mentionItemMatchesQuery(item, mentionQuery)),
+-        ...mentionItems,
+-    ].filter((item, index, items) => items.findIndex((candidate) => candidate.id === item.id) === index), slotReferences), [hostMentionItems, mentionItems, mentionQuery, slotReferences]);
++        ...mentionItems.filter((item) => !hiddenMentionRefTypes.includes(item.refType)),
++    ].filter((item, index, items) => items.findIndex((candidate) => candidate.id === item.id) === index), slotReferences), [hostMentionItems, mentionItems, mentionQuery, slotReferences, hiddenMentionRefTypes]);
+     const inlineMentionItems = useMemo(() => {
+         if (popover?.type !== "@" ||
+             !hasContextMenu ||
+@@ -3907,6 +3909,9 @@ export function TiptapComposer({ placeholder, ariaLabel, disabled = false, isRef
+         });
+     }, [editor, disabled, contextControlsDisabled]);
+     const launchersDisabled = disabled || contextControlsDisabled;
++    // Factory patch: a host's upload-only + is its upload row alone. The mention search runs while
++    // the menu is open, and its results would add an Add context submenu beside the row.
++    const uploadOnlyPlusMenu = plusMenuMode === "upload-only";
+     const contextLauncherItems = useMemo(() => {
+         const sections = new Map();
+         for (const item of filteredMentionItems) {
+@@ -3995,9 +4000,9 @@ export function TiptapComposer({ placeholder, ariaLabel, disabled = false, isRef
+                                             }), className: "flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground", children: _jsx(IconRefresh, { "aria-hidden": "true", className: "size-3.5" }) }) }), _jsx(TooltipContent, { children: t("agentChat.composer.retryContext", {
+                                             defaultValue: "Retry {{name}} context",
+                                             name: item.title,
+-                                        }) })] })) : null] }, item.key)))] })), contextSubmissionError ? (_jsx("p", { role: "alert", className: "px-2 text-xs text-destructive", children: contextSubmissionError })) : null, attachmentError ? (_jsx("p", { role: "alert", className: "break-words px-2.5 pt-2 text-xs text-destructive", children: attachmentError })) : null, _jsx("div", { "data-agent-composer-variant": layoutVariant, "data-agent-composer-slot": "editor-wrap", className: `agent-composer-editor-wrap ${composerMode || hasContextRows ? "px-2 pt-1 pb-1" : "px-2 pt-2 pb-1"}`, children: _jsx(EditorContent, { editor: editor, "data-agent-composer-variant": layoutVariant, "data-agent-composer-slot": "editor", className: "agent-composer-editor aui-composer flex-1 min-w-0 [&_.ProseMirror]:outline-none [&_.ProseMirror_p]:m-0 px-0.5" }) }), voiceEnabled && _jsx(VoiceRecordingOverlay, { voice: voice }), _jsxs("div", { "data-agent-composer-variant": layoutVariant, "data-agent-composer-slot": "toolbar", className: "agent-composer-toolbar flex items-center gap-1 px-2 py-1.5", children: [!launchersDisabled && attachmentsEnabled && attachButton ? (attachButton) : hasContextMenu ? (_jsx(ComposerPlusMenu, { contextMenuItems: launchersDisabled ? [] : contextLauncherItems, openEntry: contextEntryRequest, mode: launchersDisabled || plusMenuMode === "hidden"
++                                        }) })] })) : null] }, item.key)))] })), contextSubmissionError ? (_jsx("p", { role: "alert", className: "px-2 text-xs text-destructive", children: contextSubmissionError })) : null, attachmentError ? (_jsx("p", { role: "alert", className: "break-words px-2.5 pt-2 text-xs text-destructive", children: attachmentError })) : null, _jsx("div", { "data-agent-composer-variant": layoutVariant, "data-agent-composer-slot": "editor-wrap", className: `agent-composer-editor-wrap ${composerMode || hasContextRows ? "px-2 pt-1 pb-1" : "px-2 pt-2 pb-1"}`, children: _jsx(EditorContent, { editor: editor, "data-agent-composer-variant": layoutVariant, "data-agent-composer-slot": "editor", className: "agent-composer-editor aui-composer flex-1 min-w-0 [&_.ProseMirror]:outline-none [&_.ProseMirror_p]:m-0 px-0.5" }) }), voiceEnabled && _jsx(VoiceRecordingOverlay, { voice: voice }), _jsxs("div", { "data-agent-composer-variant": layoutVariant, "data-agent-composer-slot": "toolbar", className: "agent-composer-toolbar flex items-center gap-1 px-2 py-1.5", children: [!launchersDisabled && attachmentsEnabled && attachButton ? (attachButton) : hasContextMenu ? (_jsx(ComposerPlusMenu, { contextMenuItems: launchersDisabled || uploadOnlyPlusMenu ? [] : contextLauncherItems, openEntry: contextEntryRequest, mode: launchersDisabled || plusMenuMode === "hidden"
+                             ? "upload-only"
+-                            : plusMenuMode, onSelectMode: handleSelectMode, terminalModeControl: terminalModeControl, extensionTools: extensionTools, attachmentsEnabled: attachmentsEnabled, open: contextMenuOpen, onOpenChange: setContextMenuOpen, loading: mentionsLoading, error: mentionsError
++                            : plusMenuMode, onSelectMode: handleSelectMode, terminalModeControl: terminalModeControl, extensionTools: extensionTools, attachmentsEnabled: attachmentsEnabled, open: contextMenuOpen, onOpenChange: setContextMenuOpen, loading: !uploadOnlyPlusMenu && mentionsLoading, error: mentionsError && !uploadOnlyPlusMenu
+                             ? t("agentChat.composer.contextLoadFailed", {
+                                 defaultValue: "Could not load context.",
+                             })
+diff --git a/dist/composer/runtime-adapters.d.ts b/dist/composer/runtime-adapters.d.ts
+index 20b8904d73954dd37a4c2072da24c806af1d55b5..ad462f0fbbf165c536e35a784a46fe7e432076bb 100644
+--- a/dist/composer/runtime-adapters.d.ts
++++ b/dist/composer/runtime-adapters.d.ts
+@@ -184,6 +184,12 @@ export declare function ComposerRuntimeAdaptersProvider({ adapters, children, }:
+     children: ReactNode;
+ }): import("react").JSX.Element;
+ export declare function useComposerRuntimeAdapters(): ComposerRuntimeAdapters;
++/** Factory patch: hides these mention `refType`s from the @ menus of the composers inside. */
++export declare function HiddenMentionRefTypesProvider({ refTypes, children, }: {
++    refTypes?: readonly string[];
++    children?: ReactNode;
++}): ReactElement;
++export declare function useHiddenMentionRefTypes(): readonly string[];
+ export declare const DEFAULT_REASONING_EFFORT: ReasoningEffort;
+ export declare function getReasoningEffortOptionsForModel(_model?: string): ReasoningEffort[];
+ export declare function reasoningEffortLabel(effort: ReasoningEffort): string;
+diff --git a/dist/composer/runtime-adapters.js b/dist/composer/runtime-adapters.js
+index c55da96803eaf99a60f9d2dd496ddd21ad5ad53f..c0e62f6e8fabc43bfc26b3dfbcb976578a04abf7 100644
+--- a/dist/composer/runtime-adapters.js
++++ b/dist/composer/runtime-adapters.js
+@@ -107,6 +107,16 @@ export function ComposerRuntimeAdaptersProvider({ adapters, children, }) {
+ export function useComposerRuntimeAdapters() {
+     return useContext(ComposerRuntimeAdaptersContext);
+ }
++// Factory patch: mention kinds (`refType`) a host hides from the @ menus of the composers it
++// wraps. Its own context, since each chat re-provides the adapters above.
++const NO_HIDDEN_MENTION_REF_TYPES = [];
++const HiddenMentionRefTypesContext = createContext(NO_HIDDEN_MENTION_REF_TYPES);
++export function HiddenMentionRefTypesProvider({ refTypes, children, }) {
++    return (_jsx(HiddenMentionRefTypesContext.Provider, { value: refTypes ?? NO_HIDDEN_MENTION_REF_TYPES, children: children }));
++}
++export function useHiddenMentionRefTypes() {
++    return useContext(HiddenMentionRefTypesContext);
++}
+ export const DEFAULT_REASONING_EFFORT = "high";
+ export function getReasoningEffortOptionsForModel(_model) {
+     return ["low", "medium", "high"];
+diff --git a/dist/ui/button.js b/dist/ui/button.js
+index 27379a1e2729f5c93d820f776443f5015f032d8f..86889981f194fe4a107f3697af31a37b76735086 100644
+--- a/dist/ui/button.js
++++ b/dist/ui/button.js
+@@ -76,7 +76,7 @@ const Button = React.forwardRef(({ variant, size, asChild = false, intent, empha
+             : size === "lg" || size === "icon-lg"
+                 ? "large"
+                 : "default";
+-        return (_jsx(DesignSystemErrorBoundary, { component: "ActionButton", fallback: fallback, children: _jsx(DesignSystemActionButton, { className: props.className, style: props.style, id: props.id, "aria-label": props["aria-label"], "aria-labelledby": props["aria-labelledby"], "aria-describedby": props["aria-describedby"], "aria-controls": props["aria-controls"], elementRef: ref, type: props.type, disabled: props.disabled, intent: semanticIntent, emphasis: semanticEmphasis, inset: inset || undefined, size: semanticSize, onPress: (event) => props.onClick?.(event), children: props.children }) }));
++        return (_jsx(DesignSystemErrorBoundary, { component: "ActionButton", fallback: fallback, children: _jsx(DesignSystemActionButton, { className: props.className, style: props.style, id: props.id, "aria-label": props["aria-label"], "aria-labelledby": props["aria-labelledby"], "aria-describedby": props["aria-describedby"], "aria-controls": props["aria-controls"], elementRef: ref, type: props.type, form: props.form, disabled: props.disabled, intent: semanticIntent, emphasis: semanticEmphasis, inset: inset || undefined, size: semanticSize, onPress: (event) => props.onClick?.(event), children: props.children }) }));
+     }
+     if (Override && Override !== Button && !isRenderingOverride) {
+         const OverrideButton = Override;

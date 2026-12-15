@@ -1,0 +1,128 @@
+diff --git a/dist/client/client.js b/dist/client/client.js
+index c528c42e4c1ef3ccf7e17f2a7178fbd32c17a8c4..dd400b7ae56869d2c314862ae6f91320c6e748e1 100644
+--- a/dist/client/client.js
++++ b/dist/client/client.js
+@@ -2025,6 +2025,10 @@
+                         queuedMessageReservationId: undefined,
+                         queuedWhileRunActive: false,
+                     }, requestContext);
++                    // Factory patch (THINK-2205): a busy refusal naming a run this client has
++                    // settled follows no run (`runSettledHere`).
++                    if (activeRunId && this.runSettledHere(input.threadId, activeRunId))
++                        activeRunId = undefined;
+                     if (activeRunId)
+                         this.markRunStarted(input.threadId, activeRunId);
+                     else
+@@ -2077,21 +2081,34 @@
+             throw error;
+         }
+     }
+-    resubscribeRun(threadId, runId) {
+-        this.assertActive();
++    /**
++     * Factory patch (THINK-2205): has this client already settled the run? The rule
++     * `resubscribeRun` applies before it reattaches, read before a run the server names busy is
++     * marked running: the framework streams a run's terminal event BEFORE it settles the run's
++     * status, so a busy refusal and a submitted queue item can still name, as in flight, a run
++     * whose terminal event this client has applied. Marked running first, it passed that rule,
++     * was re-read after its terminal event and failed ("AgentKit run … ended without a terminal
++     * event") under a turn that answered, and while it showed running the queue behind it waited.
++     */
++    runSettledHere(threadId, runId) {
+         const thread = this.getThread(threadId);
+         const status = thread.runs[runId]?.status;
++        if (this.hasTerminalRunCatchUp(threadId, runId))
++            return false;
++        return (status === "completed" ||
++            status === "cancelled" ||
++            (status === "failed" &&
++                thread.events.some((event) => event.runId === runId && isTerminalRunEvent(event))));
++    }
++    resubscribeRun(threadId, runId) {
++        this.assertActive();
+         const catchUp = this.terminalRunCatchUps.get(this.runKey(threadId, runId));
+         if (catchUp?.state === "unconfirmable")
+             catchUp.state = "pending";
+-        const isCatchingUp = this.hasTerminalRunCatchUp(threadId, runId);
+         // A failed stream can be explicitly reattached to recover from a
+         // transient disconnect. Terminal runs resume only to replay a confirmed
+         // terminal snapshot's missing event tail.
+-        if (((status === "completed" || status === "cancelled") && !isCatchingUp) ||
+-            (status === "failed" &&
+-                !isCatchingUp &&
+-                thread.events.some((event) => event.runId === runId && isTerminalRunEvent(event)))) {
++        if (this.runSettledHere(threadId, runId)) {
+             return Promise.resolve();
+         }
+         const key = this.runKey(threadId, runId);
+@@ -2887,6 +2904,12 @@
+                     this.removeQueuedMessageFromState(threadId, messageId);
+                     await this.loadThread(threadId, requestContext);
+                     this.assertActive();
++                    // Factory patch (THINK-2205): the next queued item is promoted. An item the
++                    // server already ran answers removed; the reload's own promotion is a no-op
++                    // while this promotion is still in flight, so nothing else promoted the items
++                    // behind it, and they waited until a reload.
++                    this.queuePromotionAfterReconciliation.add(threadId);
++                    this.scheduleQueuePromotionIfIdle(threadId);
+                     return;
+                 }
+                 const reconcileSubmittedMessage = Boolean(result?.alreadySubmitted);
+@@ -2908,14 +2931,26 @@
+                 }
+                 const visibleMessage = submittedMessage ?? message;
+                 const queuedMessages = current.queuedMessages.filter((candidate) => candidate.id !== messageId);
++                // Factory patch (THINK-2205): an item already submitted names its run. One this
++                // client has settled (the reload above shows it finished) is not marked running
++                // again, and the next queued item is promoted; one this client already follows
++                // keeps its one reader. Neither starts a turn here, so the thread's suggestions
++                // stay as the run left them.
++                const existingConsumer = reconcileSubmittedMessage && result?.runId
++                    ? this.consumers.get(this.runKey(threadId, result.runId))
++                    : undefined;
++                const startsNoReader = Boolean(reconcileSubmittedMessage &&
++                    result?.runId &&
++                    (existingConsumer || this.runSettledHere(threadId, result.runId)));
+                 this.setThread(threadId, {
+                     ...current,
+                     messages: current.messages.some((candidate) => candidate.id === visibleMessage.id)
+                         ? current.messages
+                         : [...current.messages, visibleMessage],
+                     queuedMessages,
+-                    suggestions: [],
+-                    suggestionsPendingTurn: true,
++                    ...(startsNoReader
++                        ? {}
++                        : { suggestions: [], suggestionsPendingTurn: true }),
+                 });
+                 const override = this.queuedMessageOverrides.get(threadId);
+                 const removedIds = new Set(override?.removedIds);
+@@ -2936,6 +2971,16 @@
+                         capabilities: result.capabilities,
+                         capabilitiesStatus: "ready",
+                     });
++                }
++                if (startsNoReader) {
++                    this.setConnection("connected");
++                    this.queuePromotionAfterReconciliation.add(threadId);
++                    this.scheduleQueuePromotionIfIdle(threadId);
++                    return {
++                        runId: result.runId,
++                        completed: existingConsumer ?? Promise.resolve(),
++                        cancel: () => this.cancelRun(threadId, result.runId),
++                    };
+                 }
+                 this.markRunStarted(threadId, result.runId);
+                 this.submittedUserMessages.set(this.runKey(threadId, result.runId), visibleMessage.id);
+@@ -4415,7 +4460,10 @@
+                 const delay = Math.min(500 * 2 ** retryAttempt, 2_000);
+                 this.queuePromotionRetryAttempts.set(threadId, retryAttempt + 1);
+                 const activeRunId = errorProperty(error, "activeRunId");
+-                if (typeof activeRunId === "string") {
++                // Factory patch (THINK-2205): a busy refusal naming a run this client has settled
++                // follows no run (`runSettledHere`); the retry below still runs.
++                if (typeof activeRunId === "string" &&
++                    !this.runSettledHere(threadId, activeRunId)) {
+                     this.markRunStarted(threadId, activeRunId);
+                     void this.resubscribeRun(threadId, activeRunId).catch(() => {
+                         // A short promotion retry remains active if the run cannot resume.

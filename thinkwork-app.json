@@ -1,0 +1,6 @@
+{
+  "schemaVersion": 1,
+  "template": "thinkwork-app-template",
+  "framework": "agent-native",
+  "frameworkVersion": "0.208.0"
+}

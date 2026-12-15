@@ -1,0 +1,65 @@
+@import "@fontsource-variable/geist";
+
+@import "tailwindcss";
+@import "@agent-native/toolkit/styles.css";
+
+@source "./**/*.{ts,tsx}";
+
+:root:root {
+  color-scheme: light;
+  --radius: 0.625rem;
+  --background: 0 0% 100%;
+  --foreground: 0 0% 3.922%;
+  --card: 0 0% 100%;
+  --card-foreground: 0 0% 3.922%;
+  --popover: 0 0% 100%;
+  --popover-foreground: 0 0% 3.922%;
+  --primary: 0 0% 9.02%;
+  --primary-foreground: 0 0% 98.039%;
+  --secondary: 0 0% 96.078%;
+  --secondary-foreground: 0 0% 9.02%;
+  --muted: 0 0% 96.078%;
+  --muted-foreground: 0 0% 45.098%;
+  --accent: 0 0% 96.078%;
+  --accent-foreground: 0 0% 9.02%;
+  --destructive: 357.143 100% 45.294%;
+  --destructive-foreground: 0 0% 98.039%;
+  --border: 0 0% 89.804%;
+  --input: 0 0% 89.804%;
+  --ring: 0 0% 63.137%;
+  --brand: 200.406 98.01% 39.412%;
+}
+
+:root:root.dark {
+  color-scheme: dark;
+  --background: 240 3.448% 11.373%;
+  --foreground: 240 2.703% 92.745%;
+  --card: 240 3.896% 15.098%;
+  --card-foreground: 240 2.703% 92.745%;
+  --popover: 240 3.448% 17.059%;
+  --popover-foreground: 240 2.703% 92.745%;
+  --primary: 240 2.703% 92.745%;
+  --primary-foreground: 240 3.448% 11.373%;
+  --secondary: 240 3.297% 17.843%;
+  --secondary-foreground: 240 3.846% 79.608%;
+  --muted: 240 3.297% 17.843%;
+  --muted-foreground: 240 3.261% 63.922%;
+  --accent: 240 4% 19.608%;
+  --accent-foreground: 240 2.703% 92.745%;
+  --destructive: 5.294 83.951% 68.235%;
+  --destructive-foreground: 240 3.448% 11.373%;
+  --border: 240 3.448% 22.745%;
+  --input: 240 3.03% 45.294%;
+  --ring: 240 3.196% 57.059%;
+  --brand: 198.438 93.204% 59.608%;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground antialiased;
+    font-family: "Geist Variable", "Geist", system-ui, -apple-system, sans-serif;
+  }
+}

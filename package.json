@@ -1,0 +1,102 @@
+{
+  "name": "thinkwork-app-template",
+  "displayName": "ThinkWork App",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Golden scaffold template for standalone ThinkWork Agent-Native applications.",
+  "type": "module",
+  "scripts": {
+    "dev": "agent-native dev",
+    "build": "agent-native build",
+    "start": "node --env-file-if-exists=.env .output/server/index.mjs",
+    "typecheck": "NODE_ENV=development AGENT_NATIVE_TYPEGEN=1 react-router typegen && tsc --noEmit",
+    "test": "vitest --run",
+    "migrate:production": "tsx scripts/migrate-production.ts",
+    "action": "agent-native action",
+    "agent-native:doctor": "agent-native doctor"
+  },
+  "dependencies": {
+    "@agent-native/agentkit": "0.208.0",
+    "@agent-native/core": "0.208.0",
+    "@agent-native/toolkit": "0.208.0",
+    "@ai-sdk/amazon-bedrock": "4.0.195",
+    "@ai-sdk/anthropic": "^3.0.71",
+    "@ai-sdk/openai": "^3.0.53",
+    "@base-ui/react": "^1.8.0",
+    "@electric-sql/pglite": "^0.5.8",
+    "@fontsource-variable/geist": "^5.2.8",
+    "@tabler/icons-react": "3.46.0",
+    "@tanstack/react-query": "^5.99.2",
+    "ai": "6.0.258",
+    "better-auth": "1.7.7",
+    "class-variance-authority": "^0.7.1",
+    "clsx": "^2.1.1",
+    "drizzle-orm": "0.45.4",
+    "h3": "^2.0.1",
+    "isbot": "^5.1.22",
+    "next-themes": "^0.4.6",
+    "postgres": "3.4.9",
+    "react": "^19.2.7",
+    "react-dom": "^19.2.7",
+    "react-router": "8.5.3",
+    "sonner": "^2.0.7",
+    "tailwind-merge": "^3.5.0",
+    "use-sync-external-store": "^1.6.0",
+    "zod": "^4.4.3"
+  },
+  "devDependencies": {
+    "@react-router/dev": "8.5.3",
+    "@react-router/fs-routes": "8.5.3",
+    "@tailwindcss/typography": "^0.5.20",
+    "@tailwindcss/vite": "^4.2.4",
+    "@types/node": "^24.2.1",
+    "@types/react": "^19.2.14",
+    "@types/react-dom": "^19.2.3",
+    "esbuild": "0.28.2",
+    "nitro": "3.0.260903-beta",
+    "tailwindcss": "^4.2.4",
+    "tsx": "^4.20.3",
+    "typescript": "~5.9.3",
+    "vite": "8.1.7",
+    "vitest": "^4.1.12"
+  },
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "packageManager": "pnpm@10.34.9",
+  "pnpm": {
+    "overrides": {
+      "@agent-native/core": "0.208.0",
+      "@agent-native/toolkit": "0.208.0",
+      "@agent-native/agentkit": "0.208.0",
+      "better-auth": "1.7.7",
+      "@modelcontextprotocol/server": "2.3.1",
+      "@modelcontextprotocol/client": "2.3.1",
+      "@modelcontextprotocol/core": "2.3.1",
+      "nf3": "0.3.17",
+      "@assistant-ui/tap": "^0.5.14",
+      "@assistant-ui/store": ">=0.2.9 <0.2.14"
+    },
+    "patchedDependencies": {
+      "@agent-native/core@0.208.0": "patches/@agent-native__core@0.208.0.patch",
+      "@agent-native/toolkit@0.208.0": "patches/@agent-native__toolkit@0.208.0.patch",
+      "@agent-native/agentkit@0.208.0": "patches/@agent-native__agentkit@0.208.0.patch"
+    },
+    "onlyBuiltDependencies": [
+      "esbuild"
+    ]
+  },
+  "agent-native": {
+    "builtinAgents": {
+      "mode": "none"
+    },
+    "scaffold": {
+      "template": "chat",
+      "frameworkSkills": "default",
+      "templateRef": "@agent-native/core@0.208.0",
+      "templateSource": "bundled",
+      "coreVersion": "0.208.0",
+      "shape": "standalone"
+    }
+  }
+}
