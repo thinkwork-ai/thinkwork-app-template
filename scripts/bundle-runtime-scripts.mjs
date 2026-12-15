@@ -4,7 +4,7 @@
  * launcher so `aws-agent-app.yaml`'s default `node_modules/.bin/tsx scripts/migrate-production.ts`
  * runs cleanly without shipping the workspace `node_modules` tree.
  */
-import { access, chmod, copyFile, mkdir, rm, writeFile } from "node:fs/promises";
+import { access, chmod, copyFile, cp, mkdir, rm, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 
 import { build } from "esbuild";
@@ -75,6 +75,7 @@ try {
   // libpg-query is optional for standalone micro-apps.
 }
 
+await cp(here("../server/db/migrations"), `${scriptsDir}/migrations`, { recursive: true });
 await writeFile(`${scriptsDir}/migrate-production.ts`, 'import "./migrate-production.mjs";\n');
 await writeFile(`${binDir}/tsx`, '#!/bin/sh\nexec node "$@"\n');
 await chmod(`${binDir}/tsx`, 0o755);
