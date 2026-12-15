@@ -44,8 +44,12 @@ function buildLoginHtml(): string {
     (function () {
       var p = location.pathname, s = location.search;
       var q = new URLSearchParams(s);
-      var ret = q.get("return") || (p !== "/" && p !== "/sign-in" && p !== "/_agent-native/sign-in" ? p + s : "/");
-      var target = "${APP_AUTH_START}?return=" + encodeURIComponent(ret);
+      var params = new URLSearchParams();
+      var c = q.get("c");
+      var ret = q.get("return") || (p !== "/" && p !== "/sign-in" && p !== "/_agent-native/sign-in" ? p + s : "/home");
+      if (c) params.set("c", c);
+      if (ret) params.set("return", ret);
+      var target = "${APP_AUTH_START}?" + params.toString();
       var link = document.getElementById("tw-sign-in");
       if (link) link.setAttribute("href", target);
       if (q.get("manual") !== "1") location.replace(target);

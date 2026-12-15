@@ -65,14 +65,64 @@ function stateCookieName(state: string): string {
   return `tw_app_auth_${derive("cookie-name", state).slice(0, 16)}`;
 }
 
+const DEFAULT_HOME_PATH = "/home";
+const MAX_CONTINUATION_TOKEN = 512;
+
+function isAuthLoopPath(pathname: string): boolean {
+  return (
+    pathname === "/" ||
+    pathname === "/sign-in" ||
+    pathname === "/_agent-native/sign-in" ||
+    pathname === "/login" ||
+    pathname === "/signup" ||
+    pathname.startsWith("/_app-auth")
+  );
+}
+
 /** Validates a relative in-app return path; rejects external origins, protocol-relative URLs, and auth loops. */
 export function sanitizeReturnPath(value: unknown): string {
-  if (typeof value !== "string") return "/";
+  if (typeof value !== "string") return DEFAULT_HOME_PATH;
   const trimmed = value.trim();
-  if (!trimmed.startsWith("/")) return "/";
-  if (trimmed.startsWith("//") || trimmed.startsWith("/\\")) return "/";
-  if (trimmed.startsWith("/_app-auth")) return "/";
+  if (!trimmed.startsWith("/")) return DEFAULT_HOME_PATH;
+  if (trimmed.startsWith("//") || trimmed.startsWith("/\\")) {
+    return DEFAULT_HOME_PATH;
+  }
+  const qIdx = trimmed.indexOf("?");
+  const hIdx = trimmed.indexOf("#");
+  const cut =
+    qIdx >= 0 && hIdx >= 0
+      ? Math.min(qIdx, hIdx)
+      : qIdx >= 0
+        ? qIdx
+        : hIdx;
+  const pathname = cut >= 0 ? trimmed.slice(0, cut) : trimmed;
+  if (isAuthLoopPath(pathname)) return DEFAULT_HOME_PATH;
   return trimmed;
+}
+
+/** Decodes `@agent-native/core`'s `?c=` base64url sign-in continuation token, falling back to `?return=`. */
+export function resolveReturnPath(
+  legacyReturn: unknown,
+  continuation?: unknown,
+): string {
+  if (
+    typeof continuation === "string" &&
+    continuation.length > 0 &&
+    continuation.length <= MAX_CONTINUATION_TOKEN
+  ) {
+    try {
+      const decoded = decodeURIComponent(
+        Buffer.from(continuation, "base64url").toString("ascii"),
+      );
+      const sanitized = sanitizeReturnPath(decoded);
+      if (sanitized !== DEFAULT_HOME_PATH || decoded.trim() === DEFAULT_HOME_PATH) {
+        return sanitized;
+      }
+    } catch {
+      // Fall through to legacyReturn.
+    }
+  }
+  return sanitizeReturnPath(legacyReturn);
 }
 
 function encodeStateCookie(
@@ -192,7 +242,7 @@ export function startStudioAuth(
   }
 
   const query = getQuery(event);
-  const returnTo = sanitizeReturnPath(query.return);
+  const returnTo = resolveReturnPath(query.return, query.c);
   const state = randomBytes(32).toString("base64url");
   const origin = publicOrigin(event.url.href);
   const secure = origin.startsWith("https:");
@@ -424,7 +474,7 @@ export async function localDevSignIn(
   });
 
   setResponseStatus(event, 303);
-  setResponseHeader(event, "location", "/");
+  setResponseHeader(event, "location", DEFAULT_HOME_PATH);
   setResponseHeader(event, "cache-control", "no-store");
   return "";
 }

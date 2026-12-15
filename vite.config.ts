@@ -47,7 +47,7 @@ export default defineConfig({
       "app/entry.client.tsx",
       "app/root.tsx",
       "app/components/shell/AppShell.tsx",
-      "app/routes/_index.tsx",
+      "app/routes/{_index,home}.tsx",
     ],
   },
   plugins: [

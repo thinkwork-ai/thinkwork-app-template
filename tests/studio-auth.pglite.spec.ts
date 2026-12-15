@@ -13,7 +13,10 @@ import {
 
 import migrate from "../server/db/migrations.js";
 import { isLocalDevBypassAllowed } from "../server/studio-auth/config.js";
-import { sanitizeReturnPath } from "../server/studio-auth/flow.js";
+import {
+  resolveReturnPath,
+  sanitizeReturnPath,
+} from "../server/studio-auth/flow.js";
 import {
   findLatestStudioAuthSessionForMember,
   findStudioAuthSessionByToken,
@@ -174,11 +177,29 @@ describe("Studio auth helpers", () => {
     expect(sanitizeReturnPath("/accounts/123?tab=activity")).toBe(
       "/accounts/123?tab=activity",
     );
-    expect(sanitizeReturnPath("https://evil.example/phish")).toBe("/");
-    expect(sanitizeReturnPath("//evil.example")).toBe("/");
-    expect(sanitizeReturnPath("/\\evil.example")).toBe("/");
-    expect(sanitizeReturnPath("/_app-auth/start")).toBe("/");
-    expect(sanitizeReturnPath(undefined)).toBe("/");
+    expect(sanitizeReturnPath("/home")).toBe("/home");
+    expect(sanitizeReturnPath("/")).toBe("/home");
+    expect(sanitizeReturnPath("/sign-in?c=abc")).toBe("/home");
+    expect(sanitizeReturnPath("/_agent-native/sign-in")).toBe("/home");
+    expect(sanitizeReturnPath("https://evil.example/phish")).toBe("/home");
+    expect(sanitizeReturnPath("//evil.example")).toBe("/home");
+    expect(sanitizeReturnPath("/\\evil.example")).toBe("/home");
+    expect(sanitizeReturnPath("/_app-auth/start")).toBe("/home");
+    expect(sanitizeReturnPath(undefined)).toBe("/home");
+  });
+
+  it("decodes framework ?c= base64url continuation tokens into safe in-app return paths", () => {
+    const encoded = Buffer.from(
+      encodeURIComponent("/settings?tab=agent"),
+      "ascii",
+    ).toString("base64url");
+    expect(resolveReturnPath("/home", encoded)).toBe("/settings?tab=agent");
+
+    const evil = Buffer.from(
+      encodeURIComponent("https://evil.example/phish"),
+      "ascii",
+    ).toString("base64url");
+    expect(resolveReturnPath("/deals", evil)).toBe("/deals");
   });
 
   it("disables local dev bypass in production or when Studio issuer is set", () => {
