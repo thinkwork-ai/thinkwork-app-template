@@ -1,0 +1,141 @@
+# factory-deploy: test
+#
+# Deploys one commit to the Test environment. ThinkWork Factory's Release dispatches it with the
+# commit as `sha`; a person can run it by hand too (Actions › Run workflow), which deploys the
+# default branch's head.
+name: release-test
+
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: The commit to deploy, the default branch's head or an ancestor of it (default its head).
+        required: false
+        type: string
+
+concurrency:
+  group: deploy-test
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  deploy:
+    name: Deploy to test
+    runs-on: ubuntu-24.04-arm
+    environment: test
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Check the environment's variables
+        shell: bash
+        env:
+          NEED_AWS_REGION: ${{ vars.AWS_REGION }}
+          NEED_AWS_DEPLOY_ROLE_ARN: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          NEED_ECR_REPOSITORY_URI: ${{ vars.ECR_REPOSITORY_URI }}
+          NEED_ECS_CLUSTER: ${{ vars.ECS_CLUSTER }}
+          NEED_ECS_SERVICE: ${{ vars.ECS_SERVICE }}
+          NEED_ECS_TASK_FAMILY: ${{ vars.ECS_TASK_FAMILY }}
+          NEED_ECS_MIGRATION_TASK_FAMILY: ${{ vars.ECS_MIGRATION_TASK_FAMILY }}
+          NEED_ECS_SUBNETS: ${{ vars.ECS_SUBNETS }}
+          NEED_ECS_SECURITY_GROUPS: ${{ vars.ECS_SECURITY_GROUPS }}
+          NEED_ECS_DESIRED_COUNT: ${{ vars.ECS_DESIRED_COUNT }}
+        run: |
+          set -euo pipefail
+          missing=()
+          for name in $(compgen -v NEED_); do
+            [ -n "${!name}" ] || missing+=("${name#NEED_}")
+          done
+          if [ "${#missing[@]}" -gt 0 ]; then
+            echo "::error::The test environment is missing GitHub variables: ${missing[*]}. Add them in the repository's Settings › Environments › test › Environment variables. Nothing was deployed."
+            exit 1
+          fi
+
+      - name: Check the commit
+        id: commit
+        shell: bash
+        env:
+          SHA_INPUT: ${{ inputs.sha }}
+        run: |
+          set -euo pipefail
+          sha="${SHA_INPUT:-$GITHUB_SHA}"
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::sha is not a full lowercase commit; nothing was built"; exit 1; }
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.commit.outputs.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check the commit is on the default branch
+        shell: bash
+        env:
+          SHA: ${{ steps.commit.outputs.sha }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          git merge-base --is-ancestor "$SHA" "origin/$DEFAULT_BRANCH" \
+            || { echo "::error::$SHA is not $DEFAULT_BRANCH's head or an ancestor of it; nothing was built"; exit 1; }
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build and push the image
+        shell: bash
+        env:
+          IMAGE: ${{ vars.ECR_REPOSITORY_URI }}:${{ steps.commit.outputs.sha }}
+        run: |
+          set -euo pipefail
+          docker build --platform linux/arm64 --tag "$IMAGE" .
+          docker push "$IMAGE"
+
+      - name: Run the migration task and wait for it to exit 0
+        shell: bash
+        env:
+          IMAGE: ${{ vars.ECR_REPOSITORY_URI }}:${{ steps.commit.outputs.sha }}
+          ECS_CLUSTER: ${{ vars.ECS_CLUSTER }}
+          ECS_MIGRATION_TASK_FAMILY: ${{ vars.ECS_MIGRATION_TASK_FAMILY }}
+          ECS_SUBNETS: ${{ vars.ECS_SUBNETS }}
+          ECS_SECURITY_GROUPS: ${{ vars.ECS_SECURITY_GROUPS }}
+        run: |
+          set -euo pipefail
+          aws ecs describe-task-definition --task-definition "$ECS_MIGRATION_TASK_FAMILY" --query taskDefinition > migrate.json
+          jq --arg image "$IMAGE" '.containerDefinitions[0].image = $image
+            | {family, executionRoleArn, networkMode, containerDefinitions, requiresCompatibilities, cpu, memory, runtimePlatform}
+            | with_entries(select(.value != null))' \
+            migrate.json > migrate-next.json
+          arn=$(aws ecs register-task-definition --cli-input-json file://migrate-next.json --query taskDefinition.taskDefinitionArn --output text)
+          network="awsvpcConfiguration={subnets=[$ECS_SUBNETS],securityGroups=[$ECS_SECURITY_GROUPS],assignPublicIp=DISABLED}"
+          task=$(aws ecs run-task --cluster "$ECS_CLUSTER" --launch-type FARGATE --task-definition "$arn" \
+            --network-configuration "$network" --started-by "${GITHUB_RUN_ID}" --query 'tasks[0].taskArn' --output text)
+          [ -n "$task" ] && [ "$task" != "None" ] || { echo "::error::The migration task did not start; nothing was deployed"; exit 1; }
+          aws ecs wait tasks-stopped --cluster "$ECS_CLUSTER" --tasks "$task"
+          code=$(aws ecs describe-tasks --cluster "$ECS_CLUSTER" --tasks "$task" --query 'tasks[0].containers[0].exitCode' --output text)
+          [ "$code" = "0" ] || { echo "::error::The migration task exited $code; nothing was deployed. Its log is in the environment's log group, stream prefix migrate."; exit 1; }
+
+      - name: Deploy the image to ECS
+        shell: bash
+        env:
+          IMAGE: ${{ vars.ECR_REPOSITORY_URI }}:${{ steps.commit.outputs.sha }}
+          ECS_CLUSTER: ${{ vars.ECS_CLUSTER }}
+          ECS_SERVICE: ${{ vars.ECS_SERVICE }}
+          ECS_TASK_FAMILY: ${{ vars.ECS_TASK_FAMILY }}
+          ECS_DESIRED_COUNT: ${{ vars.ECS_DESIRED_COUNT }}
+        run: |
+          set -euo pipefail
+          aws ecs describe-task-definition --task-definition "$ECS_TASK_FAMILY" --query taskDefinition > current.json
+          jq --arg image "$IMAGE" '.containerDefinitions[0].image = $image
+            | {family, taskRoleArn, executionRoleArn, networkMode, containerDefinitions, requiresCompatibilities, cpu, memory, runtimePlatform}
+            | with_entries(select(.value != null))' \
+            current.json > next.json
+          arn=$(aws ecs register-task-definition --cli-input-json file://next.json --query taskDefinition.taskDefinitionArn --output text)
+          aws ecs update-service --cluster "$ECS_CLUSTER" --service "$ECS_SERVICE" \
+            --task-definition "$arn" --desired-count "$ECS_DESIRED_COUNT" > /dev/null
+          aws ecs wait services-stable --cluster "$ECS_CLUSTER" --services "$ECS_SERVICE"

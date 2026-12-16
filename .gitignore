@@ -14,3 +14,7 @@ coverage
 .DS_Store
 .deploy-tmp
 .aws-scripts
+
+# Local PGlite data directories
+data/pglite/
+data/pglite.*

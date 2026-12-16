@@ -1,0 +1,826 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  Cost-controlled Test and Production for an Agent-Native ThinkWork app on the dedicated ThinkWork
+  Apps load balancer (from ThinkWork Factory's deploy kit): per environment an image repository, a
+  host rule and target group on the apps listener, a Graviton ARM64 Fargate service (Test on
+  FARGATE_SPOT, Production on FARGATE, 256 CPU / 512 MiB by default), one JSON secret per
+  environment in Secrets Manager, a one-off migration task in the shared apps cluster reaching
+  Studio's private Aurora cluster, and one GitHub deploy role. Apply aws-apps-alb.yaml once first;
+  apply this once per app.
+
+Parameters:
+  ProjectName:
+    Type: String
+    Description: Lowercase name every resource of this app starts with.
+    AllowedPattern: "^[a-z][a-z0-9-]{1,20}$"
+    Default: app
+  GitHubOidcProviderArn:
+    Type: String
+    Description: >-
+      The account's existing token.actions.githubusercontent.com provider. Leave empty to create
+      it (an account holds only one, so a second app passes the first one's ARN).
+    Default: ""
+  TestGitHubSubject:
+    Type: String
+    Description: >-
+      The subject GitHub gives the test job. With GitHub's immutable subject on, it is
+      repo:OWNER@OWNER_ID/NAME@REPO_ID:environment:test
+      (gh api repos/OWNER/NAME/actions/oidc/customization/sub).
+    AllowedPattern: ^repo:(?!OWNER/NAME:)[^:/]+/[^:]+:environment:test$
+    ConstraintDescription: repo:<owner>/<name>:environment:test, with the repository's real owner and name.
+  ProductionGitHubSubject:
+    Type: String
+    Description: The subject GitHub gives the production job (see TestGitHubSubject).
+    AllowedPattern: ^repo:(?!OWNER/NAME:)[^:/]+/[^:]+:environment:production$
+    ConstraintDescription: repo:<owner>/<name>:environment:production, with the repository's real owner and name.
+
+  # From the apps load balancer's stack (aws-apps-alb.yaml) and Studio's own.
+  VpcId:
+    Type: AWS::EC2::VPC::Id
+    Description: The Studio VPC.
+  ServiceSubnetIds:
+    Type: List<AWS::EC2::Subnet::Id>
+    Description: The Studio VPC's private subnets (with a NAT or VPC endpoints), for the tasks.
+  AppsHttpsListenerArn:
+    Type: String
+    Description: Output AppsHttpsListenerArn of the apps load balancer's stack.
+  AppsAlbSecurityGroupId:
+    Type: AWS::EC2::SecurityGroup::Id
+    Description: Output AppsAlbSecurityGroupId of the apps load balancer's stack.
+  AppsClusterName:
+    Type: String
+    Description: Output AppsClusterName of the apps load balancer's stack.
+    Default: thinkwork-apps
+  DatabaseClientSecurityGroupId:
+    Type: AWS::EC2::SecurityGroup::Id
+    Description: >-
+      Studio's database client security group, which its Aurora cluster admits on 5432. Every
+      task of this app carries it.
+
+  TestHostHeader:
+    Type: String
+    Description: The host Test answers on, covered by the apps listener's certificate.
+    AllowedPattern: "^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$"
+  ProductionHostHeader:
+    Type: String
+    Description: The host Production answers on.
+    AllowedPattern: "^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$"
+  TestListenerPriority:
+    Type: Number
+    Description: Test's host rule priority on the apps listener, unique among every app's rules.
+    MinValue: 1
+    MaxValue: 50000
+  ProductionListenerPriority:
+    Type: Number
+    Description: Production's host rule priority, unique among every app's rules.
+    MinValue: 1
+    MaxValue: 50000
+
+  ContainerPort:
+    Type: Number
+    Description: The port the Agent-Native server listens on inside its container.
+    Default: 3000
+  HealthCheckPath:
+    Type: String
+    Description: Agent-Native's unauthenticated ping, which answers 200 when the server is up.
+    Default: /_agent-native/ping
+  CpuArchitecture:
+    Type: String
+    Description: Fargate CPU architecture (ARM64 Graviton is ~20% cheaper than X86_64).
+    AllowedValues: [ARM64, X86_64]
+    Default: ARM64
+  TestTaskCpu:
+    Type: String
+    Description: Fargate CPU units per Test task.
+    Default: "256"
+  TestTaskMemory:
+    Type: String
+    Description: Fargate memory (MiB) per Test task.
+    Default: "512"
+  ProductionTaskCpu:
+    Type: String
+    Description: Fargate CPU units per Production task.
+    Default: "256"
+  ProductionTaskMemory:
+    Type: String
+    Description: Fargate memory (MiB) per Production task.
+    Default: "512"
+  MigrationTaskCpu:
+    Type: String
+    Description: Fargate CPU units for the one-off migration task.
+    Default: "256"
+  MigrationTaskMemory:
+    Type: String
+    Description: Fargate memory (MiB) for the one-off migration task.
+    Default: "512"
+  TestCapacityProvider:
+    Type: String
+    Description: ECS capacity provider for Test (FARGATE_SPOT cuts Test compute by ~70%).
+    AllowedValues: [FARGATE_SPOT, FARGATE]
+    Default: FARGATE_SPOT
+  ProductionCapacityProvider:
+    Type: String
+    Description: ECS capacity provider for Production.
+    AllowedValues: [FARGATE, FARGATE_SPOT]
+    Default: FARGATE
+  TestDesiredCount:
+    Type: Number
+    Description: >-
+      Tasks Test runs. 0 until the first release, which scales the service to the environment's
+      ECS_DESIRED_COUNT; set it to that count before applying the template again.
+    Default: 0
+  ProductionDesiredCount:
+    Type: Number
+    Description: Tasks Production runs (see TestDesiredCount).
+    Default: 0
+  MigrationCommand:
+    Type: CommaDelimitedList
+    Description: The migration task's command, run in the app's image before each deploy.
+    Default: node_modules/.bin/tsx,scripts/migrate-production.ts
+
+  # One JSON secret per environment ({DATABASE_URL, MIGRATION_DATABASE_URL, BETTER_AUTH_SECRET}); by ARN only.
+  TestAppSecretArn:
+    Type: String
+    Description: >-
+      Test's Secrets Manager JSON secret ARN holding keys DATABASE_URL (<slug>_test_runtime on
+      <slug>_test), MIGRATION_DATABASE_URL (<slug>_test_migrate), and BETTER_AUTH_SECRET.
+    AllowedPattern: "^arn:aws[a-z-]*:secretsmanager:[a-z0-9-]+:[0-9]{12}:secret:[A-Za-z0-9/_+=.@-]+$"
+  ProductionAppSecretArn:
+    Type: String
+    Description: >-
+      Production's Secrets Manager JSON secret ARN holding keys DATABASE_URL (<slug>_runtime on
+      <slug>), MIGRATION_DATABASE_URL (<slug>_migrate), and BETTER_AUTH_SECRET.
+    AllowedPattern: "^arn:aws[a-z-]*:secretsmanager:[a-z0-9-]+:[0-9]{12}:secret:[A-Za-z0-9/_+=.@-]+$"
+
+  EnableBedrock:
+    Type: String
+    Description: Whether the app's agent runs on Amazon Bedrock with the task's own role.
+    AllowedValues: ["true", "false"]
+    Default: "true"
+  StudioUrl:
+    Type: String
+    Description: Studio's address, such as https://studio.example.com.
+    AllowedPattern: "^https://[^/]+$"
+  StudioIdentityIssuer:
+    Type: String
+    Description: Studio's identity service issuer (FACTORY_IDENTITY_ISSUER), such as https://auth.studio.example.com.
+    AllowedPattern: "^https://[^/]+$"
+  StudioAppId:
+    Type: String
+    Description: The app's id in Studio, which its access list and app header name it by.
+    AllowedPattern: "^[A-Za-z0-9_-]{1,128}$"
+  StudioFeedbackUrl:
+    Type: String
+    Description: Where the app's in-app feedback goes in Studio (empty for none).
+    Default: ""
+
+Conditions:
+  CreateGitHubOidcProvider: !Equals [!Ref GitHubOidcProviderArn, ""]
+  BedrockEnabled: !Equals [!Ref EnableBedrock, "true"]
+
+Resources:
+  GitHubOidcProvider:
+    Type: AWS::IAM::OIDCProvider
+    Condition: CreateGitHubOidcProvider
+    Properties:
+      Url: https://token.actions.githubusercontent.com
+      ClientIdList: [sts.amazonaws.com]
+
+  # Admits only the apps load balancer, on the container port.
+  ServiceSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: !Sub ${ProjectName} tasks
+      VpcId: !Ref VpcId
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: !Ref ContainerPort
+          ToPort: !Ref ContainerPort
+          SourceSecurityGroupId: !Ref AppsAlbSecurityGroupId
+
+  # ---- Test ----
+
+  TestRepository:
+    Type: AWS::ECR::Repository
+    Properties:
+      RepositoryName: !Sub ${ProjectName}-test
+      ImageScanningConfiguration:
+        ScanOnPush: true
+      LifecyclePolicy:
+        LifecyclePolicyText: '{"rules":[{"rulePriority":1,"description":"Keep the last 10 images","selection":{"tagStatus":"any","countType":"imageCountMoreThan","countNumber":10},"action":{"type":"expire"}}]}'
+
+  TestLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /ecs/${ProjectName}-test
+      RetentionInDays: 14
+
+  # Pulls Test's image, writes Test's logs and reads only Test's JSON secret.
+  TestExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ecs-tasks.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: pull-log-and-read-secrets
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: ecr:GetAuthorizationToken
+                Resource: "*"
+              - Effect: Allow
+                Action:
+                  - ecr:BatchGetImage
+                  - ecr:GetDownloadUrlForLayer
+                Resource: !GetAtt TestRepository.Arn
+              - Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: !GetAtt TestLogGroup.Arn
+              - Effect: Allow
+                Action: secretsmanager:GetSecretValue
+                Resource:
+                  - !Ref TestAppSecretArn
+
+  # The app's own role at run time: Bedrock's model calls when the agent runs on Bedrock.
+  TestTaskRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ecs-tasks.amazonaws.com
+            Action: sts:AssumeRole
+      Policies: !If
+        - BedrockEnabled
+        - - PolicyName: invoke-bedrock
+            PolicyDocument:
+              Version: "2012-10-17"
+              Statement:
+                - Effect: Allow
+                  Action:
+                    - bedrock:InvokeModel
+                    - bedrock:InvokeModelWithResponseStream
+                  Resource:
+                    - !Sub arn:${AWS::Partition}:bedrock:*::foundation-model/anthropic.*
+                    - !Sub arn:${AWS::Partition}:bedrock:*:${AWS::AccountId}:inference-profile/*anthropic.*
+        - !Ref AWS::NoValue
+
+  TestTargetGroup:
+    Type: AWS::ElasticLoadBalancingV2::TargetGroup
+    Properties:
+      TargetType: ip
+      Protocol: HTTP
+      Port: !Ref ContainerPort
+      VpcId: !Ref VpcId
+      HealthCheckPath: !Ref HealthCheckPath
+      Matcher:
+        HttpCode: "200"
+      TargetGroupAttributes:
+        - Key: deregistration_delay.timeout_seconds
+          Value: "30"
+
+  TestListenerRule:
+    Type: AWS::ElasticLoadBalancingV2::ListenerRule
+    Properties:
+      ListenerArn: !Ref AppsHttpsListenerArn
+      Priority: !Ref TestListenerPriority
+      Conditions:
+        - Field: host-header
+          HostHeaderConfig:
+            Values: [!Ref TestHostHeader]
+      Actions:
+        - Type: forward
+          TargetGroupArn: !Ref TestTargetGroup
+
+  # The first revision only: its image does not exist yet, which is fine at a desired count of 0.
+  # Each release registers a new revision with its own image.
+  TestTaskDefinition:
+    Type: AWS::ECS::TaskDefinition
+    Properties:
+      Family: !Sub ${ProjectName}-test
+      RequiresCompatibilities: [FARGATE]
+      NetworkMode: awsvpc
+      Cpu: !Ref TestTaskCpu
+      Memory: !Ref TestTaskMemory
+      RuntimePlatform:
+        CpuArchitecture: !Ref CpuArchitecture
+        OperatingSystemFamily: LINUX
+      ExecutionRoleArn: !GetAtt TestExecutionRole.Arn
+      TaskRoleArn: !GetAtt TestTaskRole.Arn
+      ContainerDefinitions:
+        - Name: app
+          Image: !Sub ${TestRepository.RepositoryUri}:initial
+          Essential: true
+          PortMappings:
+            - ContainerPort: !Ref ContainerPort
+          Environment:
+            - { Name: NODE_ENV, Value: production }
+            - { Name: PORT, Value: !Ref ContainerPort }
+            - { Name: AGENT_NATIVE_SKIP_ENSURE_TABLES, Value: "1" }
+            - { Name: AGENT_NATIVE_TELEMETRY_DISABLED, Value: "1" }
+            - { Name: AUTH_SIGNUP, Value: invited }
+            - { Name: ORG_CREATION, Value: closed }
+            - { Name: AGENT_ENGINE, Value: anthropic-bedrock }
+            - { Name: STUDIO_URL, Value: !Ref StudioUrl }
+            - { Name: STUDIO_IDENTITY_ISSUER, Value: !Ref StudioIdentityIssuer }
+            - { Name: STUDIO_APP_ID, Value: !Ref StudioAppId }
+            - { Name: STUDIO_FEEDBACK_URL, Value: !Ref StudioFeedbackUrl }
+            - { Name: APP_URL, Value: !Sub "https://${TestHostHeader}" }
+            - { Name: BETTER_AUTH_URL, Value: !Sub "https://${TestHostHeader}" }
+          Secrets:
+            - {
+                Name: DATABASE_URL,
+                ValueFrom: !Sub "${TestAppSecretArn}:DATABASE_URL::",
+              }
+            - {
+                Name: BETTER_AUTH_SECRET,
+                ValueFrom: !Sub "${TestAppSecretArn}:BETTER_AUTH_SECRET::",
+              }
+          LogConfiguration:
+            LogDriver: awslogs
+            Options:
+              awslogs-group: !Ref TestLogGroup
+              awslogs-region: !Ref AWS::Region
+              awslogs-stream-prefix: app
+
+  # Runs once per release, before the service updates, as the database's migrate login.
+  TestMigrationTaskDefinition:
+    Type: AWS::ECS::TaskDefinition
+    Properties:
+      Family: !Sub ${ProjectName}-test-migrate
+      RequiresCompatibilities: [FARGATE]
+      NetworkMode: awsvpc
+      Cpu: !Ref MigrationTaskCpu
+      Memory: !Ref MigrationTaskMemory
+      RuntimePlatform:
+        CpuArchitecture: !Ref CpuArchitecture
+        OperatingSystemFamily: LINUX
+      ExecutionRoleArn: !GetAtt TestExecutionRole.Arn
+      ContainerDefinitions:
+        - Name: migrate
+          Image: !Sub ${TestRepository.RepositoryUri}:initial
+          Essential: true
+          Command: !Ref MigrationCommand
+          Environment:
+            - { Name: NODE_ENV, Value: production }
+            - { Name: AGENT_NATIVE_TELEMETRY_DISABLED, Value: "1" }
+          Secrets:
+            - {
+                Name: DATABASE_URL,
+                ValueFrom: !Sub "${TestAppSecretArn}:MIGRATION_DATABASE_URL::",
+              }
+          LogConfiguration:
+            LogDriver: awslogs
+            Options:
+              awslogs-group: !Ref TestLogGroup
+              awslogs-region: !Ref AWS::Region
+              awslogs-stream-prefix: migrate
+
+  TestService:
+    Type: AWS::ECS::Service
+    DependsOn: TestListenerRule
+    Properties:
+      ServiceName: !Sub ${ProjectName}-test
+      Cluster: !Ref AppsClusterName
+      CapacityProviderStrategy:
+        - CapacityProvider: !Ref TestCapacityProvider
+          Weight: 1
+      DesiredCount: !Ref TestDesiredCount
+      TaskDefinition: !Ref TestTaskDefinition
+      HealthCheckGracePeriodSeconds: 60
+      DeploymentConfiguration:
+        DeploymentCircuitBreaker:
+          Enable: true
+          Rollback: true
+      NetworkConfiguration:
+        AwsvpcConfiguration:
+          AssignPublicIp: DISABLED
+          Subnets: !Ref ServiceSubnetIds
+          SecurityGroups:
+            - !Ref ServiceSecurityGroup
+            - !Ref DatabaseClientSecurityGroupId
+      LoadBalancers:
+        - ContainerName: app
+          ContainerPort: !Ref ContainerPort
+          TargetGroupArn: !Ref TestTargetGroup
+
+  # Assumed only by a GitHub job running in the repository's `test` environment. It touches only
+  # Test's resources; the "*" resources are actions AWS takes no resource for.
+  TestDeployRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated:
+                !If [
+                  CreateGitHubOidcProvider,
+                  !Ref GitHubOidcProvider,
+                  !Ref GitHubOidcProviderArn,
+                ]
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                token.actions.githubusercontent.com:sub: !Ref TestGitHubSubject
+      Policies:
+        - PolicyName: deploy-test
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: ecr:GetAuthorizationToken
+                Resource: "*"
+              - Effect: Allow
+                Action:
+                  - ecr:BatchCheckLayerAvailability
+                  - ecr:BatchGetImage
+                  - ecr:CompleteLayerUpload
+                  - ecr:GetDownloadUrlForLayer
+                  - ecr:InitiateLayerUpload
+                  - ecr:PutImage
+                  - ecr:UploadLayerPart
+                Resource: !GetAtt TestRepository.Arn
+              - Effect: Allow
+                Action:
+                  - ecs:DescribeTaskDefinition
+                  - ecs:RegisterTaskDefinition
+                Resource: "*"
+              - Effect: Allow
+                Action: ecs:DescribeServices
+                Resource: !Ref TestService
+              - Effect: Allow
+                Action: ecs:UpdateService
+                Resource: !Ref TestService
+                Condition:
+                  ArnLike:
+                    ecs:task-definition: !Sub arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:task-definition/${ProjectName}-test:*
+              - Effect: Allow
+                Action: ecs:RunTask
+                Resource: !Sub arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:task-definition/${ProjectName}-test-migrate:*
+                Condition:
+                  ArnEquals:
+                    ecs:cluster: !Sub arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:cluster/${AppsClusterName}
+              - Effect: Allow
+                Action: ecs:DescribeTasks
+                Resource: !Sub arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:task/${AppsClusterName}/*
+              - Effect: Allow
+                Action: iam:PassRole
+                Resource:
+                  - !GetAtt TestExecutionRole.Arn
+                  - !GetAtt TestTaskRole.Arn
+                Condition:
+                  StringEquals:
+                    iam:PassedToService: ecs-tasks.amazonaws.com
+
+  # ---- Production ----
+
+  ProductionRepository:
+    Type: AWS::ECR::Repository
+    Properties:
+      RepositoryName: !Sub ${ProjectName}-production
+      ImageScanningConfiguration:
+        ScanOnPush: true
+      LifecyclePolicy:
+        LifecyclePolicyText: '{"rules":[{"rulePriority":1,"description":"Keep the last 20 images","selection":{"tagStatus":"any","countType":"imageCountMoreThan","countNumber":20},"action":{"type":"expire"}}]}'
+
+  ProductionLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /ecs/${ProjectName}-production
+      RetentionInDays: 30
+
+  # Pulls Production's image, writes Production's logs and reads only Production's JSON secret.
+  ProductionExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ecs-tasks.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: pull-log-and-read-secrets
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: ecr:GetAuthorizationToken
+                Resource: "*"
+              - Effect: Allow
+                Action:
+                  - ecr:BatchGetImage
+                  - ecr:GetDownloadUrlForLayer
+                Resource: !GetAtt ProductionRepository.Arn
+              - Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: !GetAtt ProductionLogGroup.Arn
+              - Effect: Allow
+                Action: secretsmanager:GetSecretValue
+                Resource:
+                  - !Ref ProductionAppSecretArn
+
+  ProductionTaskRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ecs-tasks.amazonaws.com
+            Action: sts:AssumeRole
+      Policies: !If
+        - BedrockEnabled
+        - - PolicyName: invoke-bedrock
+            PolicyDocument:
+              Version: "2012-10-17"
+              Statement:
+                - Effect: Allow
+                  Action:
+                    - bedrock:InvokeModel
+                    - bedrock:InvokeModelWithResponseStream
+                  Resource:
+                    - !Sub arn:${AWS::Partition}:bedrock:*::foundation-model/anthropic.*
+                    - !Sub arn:${AWS::Partition}:bedrock:*:${AWS::AccountId}:inference-profile/*anthropic.*
+        - !Ref AWS::NoValue
+
+  ProductionTargetGroup:
+    Type: AWS::ElasticLoadBalancingV2::TargetGroup
+    Properties:
+      TargetType: ip
+      Protocol: HTTP
+      Port: !Ref ContainerPort
+      VpcId: !Ref VpcId
+      HealthCheckPath: !Ref HealthCheckPath
+      Matcher:
+        HttpCode: "200"
+      TargetGroupAttributes:
+        - Key: deregistration_delay.timeout_seconds
+          Value: "30"
+
+  ProductionListenerRule:
+    Type: AWS::ElasticLoadBalancingV2::ListenerRule
+    Properties:
+      ListenerArn: !Ref AppsHttpsListenerArn
+      Priority: !Ref ProductionListenerPriority
+      Conditions:
+        - Field: host-header
+          HostHeaderConfig:
+            Values: [!Ref ProductionHostHeader]
+      Actions:
+        - Type: forward
+          TargetGroupArn: !Ref ProductionTargetGroup
+
+  ProductionTaskDefinition:
+    Type: AWS::ECS::TaskDefinition
+    Properties:
+      Family: !Sub ${ProjectName}-production
+      RequiresCompatibilities: [FARGATE]
+      NetworkMode: awsvpc
+      Cpu: !Ref ProductionTaskCpu
+      Memory: !Ref ProductionTaskMemory
+      RuntimePlatform:
+        CpuArchitecture: !Ref CpuArchitecture
+        OperatingSystemFamily: LINUX
+      ExecutionRoleArn: !GetAtt ProductionExecutionRole.Arn
+      TaskRoleArn: !GetAtt ProductionTaskRole.Arn
+      ContainerDefinitions:
+        - Name: app
+          Image: !Sub ${ProductionRepository.RepositoryUri}:initial
+          Essential: true
+          PortMappings:
+            - ContainerPort: !Ref ContainerPort
+          Environment:
+            - { Name: NODE_ENV, Value: production }
+            - { Name: PORT, Value: !Ref ContainerPort }
+            - { Name: AGENT_NATIVE_SKIP_ENSURE_TABLES, Value: "1" }
+            - { Name: AGENT_NATIVE_TELEMETRY_DISABLED, Value: "1" }
+            - { Name: AUTH_SIGNUP, Value: invited }
+            - { Name: ORG_CREATION, Value: closed }
+            - { Name: AGENT_ENGINE, Value: anthropic-bedrock }
+            - { Name: STUDIO_URL, Value: !Ref StudioUrl }
+            - { Name: STUDIO_IDENTITY_ISSUER, Value: !Ref StudioIdentityIssuer }
+            - { Name: STUDIO_APP_ID, Value: !Ref StudioAppId }
+            - { Name: STUDIO_FEEDBACK_URL, Value: !Ref StudioFeedbackUrl }
+            - { Name: APP_URL, Value: !Sub "https://${ProductionHostHeader}" }
+            - {
+                Name: BETTER_AUTH_URL,
+                Value: !Sub "https://${ProductionHostHeader}",
+              }
+          Secrets:
+            - {
+                Name: DATABASE_URL,
+                ValueFrom: !Sub "${ProductionAppSecretArn}:DATABASE_URL::",
+              }
+            - {
+                Name: BETTER_AUTH_SECRET,
+                ValueFrom: !Sub "${ProductionAppSecretArn}:BETTER_AUTH_SECRET::",
+              }
+          LogConfiguration:
+            LogDriver: awslogs
+            Options:
+              awslogs-group: !Ref ProductionLogGroup
+              awslogs-region: !Ref AWS::Region
+              awslogs-stream-prefix: app
+
+  ProductionMigrationTaskDefinition:
+    Type: AWS::ECS::TaskDefinition
+    Properties:
+      Family: !Sub ${ProjectName}-production-migrate
+      RequiresCompatibilities: [FARGATE]
+      NetworkMode: awsvpc
+      Cpu: !Ref MigrationTaskCpu
+      Memory: !Ref MigrationTaskMemory
+      RuntimePlatform:
+        CpuArchitecture: !Ref CpuArchitecture
+        OperatingSystemFamily: LINUX
+      ExecutionRoleArn: !GetAtt ProductionExecutionRole.Arn
+      ContainerDefinitions:
+        - Name: migrate
+          Image: !Sub ${ProductionRepository.RepositoryUri}:initial
+          Essential: true
+          Command: !Ref MigrationCommand
+          Environment:
+            - { Name: NODE_ENV, Value: production }
+            - { Name: AGENT_NATIVE_TELEMETRY_DISABLED, Value: "1" }
+          Secrets:
+            - {
+                Name: DATABASE_URL,
+                ValueFrom: !Sub "${ProductionAppSecretArn}:MIGRATION_DATABASE_URL::",
+              }
+          LogConfiguration:
+            LogDriver: awslogs
+            Options:
+              awslogs-group: !Ref ProductionLogGroup
+              awslogs-region: !Ref AWS::Region
+              awslogs-stream-prefix: migrate
+
+  ProductionService:
+    Type: AWS::ECS::Service
+    DependsOn: ProductionListenerRule
+    Properties:
+      ServiceName: !Sub ${ProjectName}-production
+      Cluster: !Ref AppsClusterName
+      CapacityProviderStrategy:
+        - CapacityProvider: !Ref ProductionCapacityProvider
+          Weight: 1
+      DesiredCount: !Ref ProductionDesiredCount
+      TaskDefinition: !Ref ProductionTaskDefinition
+      HealthCheckGracePeriodSeconds: 60
+      DeploymentConfiguration:
+        DeploymentCircuitBreaker:
+          Enable: true
+          Rollback: true
+      NetworkConfiguration:
+        AwsvpcConfiguration:
+          AssignPublicIp: DISABLED
+          Subnets: !Ref ServiceSubnetIds
+          SecurityGroups:
+            - !Ref ServiceSecurityGroup
+            - !Ref DatabaseClientSecurityGroupId
+      LoadBalancers:
+        - ContainerName: app
+          ContainerPort: !Ref ContainerPort
+          TargetGroupArn: !Ref ProductionTargetGroup
+
+  # Assumed only by a GitHub job running in the repository's `production` environment. It touches
+  # only Production's resources; the "*" resources are actions AWS takes no resource for.
+  ProductionDeployRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated:
+                !If [
+                  CreateGitHubOidcProvider,
+                  !Ref GitHubOidcProvider,
+                  !Ref GitHubOidcProviderArn,
+                ]
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                token.actions.githubusercontent.com:sub: !Ref ProductionGitHubSubject
+      Policies:
+        - PolicyName: deploy-production
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: ecr:GetAuthorizationToken
+                Resource: "*"
+              - Effect: Allow
+                Action:
+                  - ecr:BatchCheckLayerAvailability
+                  - ecr:BatchGetImage
+                  - ecr:CompleteLayerUpload
+                  - ecr:GetDownloadUrlForLayer
+                  - ecr:InitiateLayerUpload
+                  - ecr:PutImage
+                  - ecr:UploadLayerPart
+                Resource: !GetAtt ProductionRepository.Arn
+              - Effect: Allow
+                Action:
+                  - ecs:DescribeTaskDefinition
+                  - ecs:RegisterTaskDefinition
+                Resource: "*"
+              - Effect: Allow
+                Action: ecs:DescribeServices
+                Resource: !Ref ProductionService
+              - Effect: Allow
+                Action: ecs:UpdateService
+                Resource: !Ref ProductionService
+                Condition:
+                  ArnLike:
+                    ecs:task-definition: !Sub arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:task-definition/${ProjectName}-production:*
+              - Effect: Allow
+                Action: ecs:RunTask
+                Resource: !Sub arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:task-definition/${ProjectName}-production-migrate:*
+                Condition:
+                  ArnEquals:
+                    ecs:cluster: !Sub arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:cluster/${AppsClusterName}
+              - Effect: Allow
+                Action: ecs:DescribeTasks
+                Resource: !Sub arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:task/${AppsClusterName}/*
+              - Effect: Allow
+                Action: iam:PassRole
+                Resource:
+                  - !GetAtt ProductionExecutionRole.Arn
+                  - !GetAtt ProductionTaskRole.Arn
+                Condition:
+                  StringEquals:
+                    iam:PassedToService: ecs-tasks.amazonaws.com
+
+Outputs:
+  TestDeployRoleArn:
+    Description: Test's AWS_DEPLOY_ROLE_ARN.
+    Value: !GetAtt TestDeployRole.Arn
+  TestRepositoryUri:
+    Description: Test's ECR_REPOSITORY_URI.
+    Value: !GetAtt TestRepository.RepositoryUri
+  TestClusterName:
+    Description: Test's ECS_CLUSTER (the shared apps cluster).
+    Value: !Ref AppsClusterName
+  TestServiceName:
+    Description: Test's ECS_SERVICE.
+    Value: !GetAtt TestService.Name
+  TestTaskFamily:
+    Description: Test's ECS_TASK_FAMILY.
+    Value: !Sub ${ProjectName}-test
+  TestMigrationTaskFamily:
+    Description: Test's ECS_MIGRATION_TASK_FAMILY.
+    Value: !Sub ${ProjectName}-test-migrate
+  TestUrl:
+    Description: Where Test answers.
+    Value: !Sub https://${TestHostHeader}
+  ProductionDeployRoleArn:
+    Description: Production's AWS_DEPLOY_ROLE_ARN.
+    Value: !GetAtt ProductionDeployRole.Arn
+  ProductionRepositoryUri:
+    Description: Production's ECR_REPOSITORY_URI.
+    Value: !GetAtt ProductionRepository.RepositoryUri
+  ProductionClusterName:
+    Description: Production's ECS_CLUSTER (the shared apps cluster).
+    Value: !Ref AppsClusterName
+  ProductionServiceName:
+    Description: Production's ECS_SERVICE.
+    Value: !GetAtt ProductionService.Name
+  ProductionTaskFamily:
+    Description: Production's ECS_TASK_FAMILY.
+    Value: !Sub ${ProjectName}-production
+  ProductionMigrationTaskFamily:
+    Description: Production's ECS_MIGRATION_TASK_FAMILY.
+    Value: !Sub ${ProjectName}-production-migrate
+  ProductionUrl:
+    Description: Where Production answers.
+    Value: !Sub https://${ProductionHostHeader}
+  TaskSubnets:
+    Description: Both environments' ECS_SUBNETS, for the migration task.
+    Value: !Join [",", !Ref ServiceSubnetIds]
+  TaskSecurityGroups:
+    Description: Both environments' ECS_SECURITY_GROUPS, for the migration task.
+    Value:
+      !Join [
+        ",",
+        [!Ref ServiceSecurityGroup, !Ref DatabaseClientSecurityGroupId],
+      ]
