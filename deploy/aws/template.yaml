@@ -144,13 +144,13 @@ Parameters:
     Description: >-
       Test's Secrets Manager JSON secret ARN holding keys DATABASE_URL (<slug>_test_runtime on
       <slug>_test), MIGRATION_DATABASE_URL (<slug>_test_migrate), and BETTER_AUTH_SECRET.
-    AllowedPattern: "^arn:aws[a-z-]*:secretsmanager:[a-z0-9-]+:[0-9]{12}:secret:[A-Za-z0-9/_+=.@-]+$"
+    AllowedPattern: "^arn:aws[a-z-]*:secretsmanager:[a-z0-9-]+:[0-9]{12}:secret:[A-Za-z0-9/_+=.@-]+-[A-Za-z0-9]{6}$"
   ProductionAppSecretArn:
     Type: String
     Description: >-
       Production's Secrets Manager JSON secret ARN holding keys DATABASE_URL (<slug>_runtime on
       <slug>), MIGRATION_DATABASE_URL (<slug>_migrate), and BETTER_AUTH_SECRET.
-    AllowedPattern: "^arn:aws[a-z-]*:secretsmanager:[a-z0-9-]+:[0-9]{12}:secret:[A-Za-z0-9/_+=.@-]+$"
+    AllowedPattern: "^arn:aws[a-z-]*:secretsmanager:[a-z0-9-]+:[0-9]{12}:secret:[A-Za-z0-9/_+=.@-]+-[A-Za-z0-9]{6}$"
 
   EnableBedrock:
     Type: String
