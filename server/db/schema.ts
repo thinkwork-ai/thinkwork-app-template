@@ -36,6 +36,27 @@ export const studioAuthSessions = table(
   ],
 );
 
+export const studioMobileHandoffs = table(
+  "studio_mobile_handoffs",
+  {
+    handoffCodeHash: text("handoff_code_hash").primaryKey(),
+    pkceChallenge: text("pkce_challenge").notNull(),
+    redirectUri: text("redirect_uri").notNull(),
+    studioSubject: text("studio_subject").notNull(),
+    orgId: text("org_id").notNull(),
+    appId: text("app_id").notNull(),
+    memberEmail: text("member_email").notNull(),
+    memberName: text("member_name"),
+    dataDomains: text("data_domains").notNull().default("[]"),
+    geiSteward: boolean("gei_steward").notNull().default(false),
+    idToken: text("id_token").notNull(),
+    idTokenExpiresAt: bigint("id_token_expires_at", { mode: "number" }).notNull(),
+    expiresAt: bigint("expires_at", { mode: "number" }).notNull(),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+  },
+  (t) => [index("studio_mobile_handoffs_expires_idx").on(t.expiresAt)],
+);
+
 export const externalXrefs = table(
   "external_xrefs",
   {

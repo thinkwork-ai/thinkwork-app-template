@@ -3,6 +3,25 @@
  */
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "[::1]"]);
 
+/**
+ * Default custom-scheme mobile redirect URI allowlist.
+ * Kept empty (fail-closed) in the template so each app explicitly declares its own custom schemes
+ * via `STUDIO_MOBILE_REDIRECT_URIS` (comma-separated, e.g. `myapp://auth`).
+ */
+export const DEFAULT_STUDIO_MOBILE_REDIRECT_URIS: readonly string[] = [];
+
+const DISALLOWED_MOBILE_SCHEMES = new Set([
+  "http",
+  "https",
+  "javascript",
+  "data",
+  "file",
+  "about",
+  "blob",
+]);
+
+const CUSTOM_SCHEME_RE = /^[a-z][a-z0-9+.-]*$/;
+
 function parseOrigin(
   raw: string | undefined,
   options: { allowLoopbackHttp?: boolean } = {},
@@ -30,6 +49,73 @@ function parseOrigin(
   } catch {
     return null;
   }
+}
+
+/**
+ * Validates a custom-scheme mobile redirect URI (`<scheme>://<host>[/<path>]`) with no query,
+ * no fragment, no credentials, and a non-web custom scheme.
+ */
+export function parseMobileRedirectUri(raw: string | undefined): string | null {
+  if (typeof raw !== "string") return null;
+  const value = raw.trim();
+  if (!value || /[\s\x00-\x1f\x7f\\?#]/.test(value)) return null;
+  const sepIdx = value.indexOf("://");
+  if (sepIdx <= 0) return null;
+  const scheme = value.slice(0, sepIdx);
+  if (!CUSTOM_SCHEME_RE.test(scheme) || DISALLOWED_MOBILE_SCHEMES.has(scheme)) {
+    return null;
+  }
+  const rest = value.slice(sepIdx + 3);
+  const slashIdx = rest.indexOf("/");
+  const authority = slashIdx >= 0 ? rest.slice(0, slashIdx) : rest;
+  if (!authority || authority.includes("@")) return null;
+  try {
+    const url = new URL(value);
+    if (
+      url.protocol !== `${scheme}:` ||
+      !url.hostname ||
+      url.username ||
+      url.password ||
+      url.search ||
+      url.hash ||
+      url.href !== value
+    ) {
+      return null;
+    }
+    return value;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Exact custom-scheme redirect URI allowlist for native mobile OIDC relay.
+ * Defaults to `DEFAULT_STUDIO_MOBILE_REDIRECT_URIS`; overridden when
+ * `STUDIO_MOBILE_REDIRECT_URIS` is set to a comma-separated list of custom-scheme URIs.
+ */
+export function studioMobileRedirectUris(
+  env: NodeJS.ProcessEnv = process.env,
+): string[] {
+  const raw = env.STUDIO_MOBILE_REDIRECT_URIS;
+  if (raw === undefined || raw.trim() === "") {
+    return [...DEFAULT_STUDIO_MOBILE_REDIRECT_URIS];
+  }
+  const seen = new Set<string>();
+  for (const part of raw.split(",")) {
+    const parsed = parseMobileRedirectUri(part);
+    if (parsed) seen.add(parsed);
+  }
+  return [...seen];
+}
+
+export function isAllowedMobileRedirectUri(
+  value: unknown,
+  env: NodeJS.ProcessEnv = process.env,
+): value is string {
+  if (typeof value !== "string") return false;
+  const parsed = parseMobileRedirectUri(value);
+  if (!parsed || parsed !== value) return false;
+  return studioMobileRedirectUris(env).includes(value);
 }
 
 /**

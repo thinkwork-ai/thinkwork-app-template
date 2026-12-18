@@ -1,6 +1,7 @@
 /**
  * JIT provisioning of local Better Auth user/organization/membership rows and persistence of
- * verified Studio OIDC session claims in `studio_auth_sessions`.
+ * verified Studio OIDC session claims in `studio_auth_sessions` and short-lived PKCE mobile
+ * handoffs in `studio_mobile_handoffs`.
  */
 import { createHash } from "node:crypto";
 
@@ -9,7 +10,7 @@ import { invalidateMemberOrgCaches } from "@agent-native/core/org";
 import { and, desc, eq, lt } from "drizzle-orm";
 
 import { getDb } from "../db/index.js";
-import { studioAuthSessions } from "../db/schema.js";
+import { studioAuthSessions, studioMobileHandoffs } from "../db/schema.js";
 import { uuidv7 } from "../lib/uuidv7.js";
 
 export interface StudioAuthSessionRecord {
@@ -26,8 +27,29 @@ export interface StudioAuthSessionRecord {
   updatedAt: number;
 }
 
+export interface StudioMobileHandoffRecord {
+  handoffCodeHash: string;
+  pkceChallenge: string;
+  redirectUri: string;
+  studioSubject: string;
+  orgId: string;
+  appId: string;
+  memberEmail: string;
+  memberName: string | null;
+  dataDomains: string[];
+  geiSteward: boolean;
+  idToken: string;
+  idTokenExpiresAt: number;
+  expiresAt: number;
+  createdAt: number;
+}
+
 export function hashSessionToken(token: string): string {
   return createHash("sha256").update(token, "utf8").digest("hex");
+}
+
+export function hashHandoffCode(code: string): string {
+  return createHash("sha256").update(code, "utf8").digest("hex");
 }
 
 function rowsOf(result: unknown): Record<string, unknown>[] {
@@ -62,6 +84,27 @@ function toRecord(
     expiresAt: row.expiresAt,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
+  };
+}
+
+function toMobileHandoffRecord(
+  row: typeof studioMobileHandoffs.$inferSelect,
+): StudioMobileHandoffRecord {
+  return {
+    handoffCodeHash: row.handoffCodeHash,
+    pkceChallenge: row.pkceChallenge,
+    redirectUri: row.redirectUri,
+    studioSubject: row.studioSubject,
+    orgId: row.orgId,
+    appId: row.appId,
+    memberEmail: row.memberEmail,
+    memberName: row.memberName ?? null,
+    dataDomains: parseDomainsJson(row.dataDomains),
+    geiSteward: row.geiSteward,
+    idToken: row.idToken,
+    idTokenExpiresAt: row.idTokenExpiresAt,
+    expiresAt: row.expiresAt,
+    createdAt: row.createdAt,
   };
 }
 
@@ -232,4 +275,74 @@ export async function pruneExpiredStudioAuthSessions(
   await getDb()
     .delete(studioAuthSessions)
     .where(lt(studioAuthSessions.expiresAt, nowMs));
+}
+
+/** Persists a single-use short-lived PKCE mobile handoff row keyed by SHA-256 of the code. */
+export async function saveStudioMobileHandoff(input: {
+  handoffCode: string;
+  pkceChallenge: string;
+  redirectUri: string;
+  studioSubject: string;
+  orgId: string;
+  appId: string;
+  email: string;
+  name: string | null;
+  dataDomains: readonly string[];
+  geiSteward: boolean;
+  idToken: string;
+  idTokenExpiresAt: number;
+  expiresAt: number;
+  nowMs?: number;
+}): Promise<StudioMobileHandoffRecord> {
+  const now = input.nowMs ?? Date.now();
+  const handoffCodeHash = hashHandoffCode(input.handoffCode);
+  const memberEmail = input.email.trim().toLowerCase();
+  const dataDomainsJson = JSON.stringify([...input.dataDomains]);
+
+  const [row] = await getDb()
+    .insert(studioMobileHandoffs)
+    .values({
+      handoffCodeHash,
+      pkceChallenge: input.pkceChallenge,
+      redirectUri: input.redirectUri,
+      studioSubject: input.studioSubject,
+      orgId: input.orgId,
+      appId: input.appId,
+      memberEmail,
+      memberName: input.name,
+      dataDomains: dataDomainsJson,
+      geiSteward: input.geiSteward,
+      idToken: input.idToken,
+      idTokenExpiresAt: input.idTokenExpiresAt,
+      expiresAt: input.expiresAt,
+      createdAt: now,
+    })
+    .returning();
+
+  if (!row) {
+    throw new Error("Failed to save studio_mobile_handoffs row");
+  }
+  return toMobileHandoffRecord(row);
+}
+
+/** Atomically consumes (DELETE ... RETURNING *) a single-use mobile handoff row by raw code. */
+export async function consumeStudioMobileHandoff(
+  handoffCode: string,
+): Promise<StudioMobileHandoffRecord | null> {
+  const handoffCodeHash = hashHandoffCode(handoffCode);
+  const [row] = await getDb()
+    .delete(studioMobileHandoffs)
+    .where(eq(studioMobileHandoffs.handoffCodeHash, handoffCodeHash))
+    .returning();
+
+  return row ? toMobileHandoffRecord(row) : null;
+}
+
+/** Deletes expired mobile handoff rows. */
+export async function pruneExpiredStudioMobileHandoffs(
+  nowMs = Date.now(),
+): Promise<void> {
+  await getDb()
+    .delete(studioMobileHandoffs)
+    .where(lt(studioMobileHandoffs.expiresAt, nowMs));
 }

@@ -26,6 +26,14 @@ registerIdentityColumns([
     reason:
       "Local Better Auth user id bound to a Studio OIDC session; removed immediately when the member is offboarded.",
   },
+  {
+    table: "studio_mobile_handoffs",
+    column: "member_email",
+    emailChange: "rekey",
+    offboard: "delete",
+    reason:
+      "Short-lived Studio OIDC mobile handoff claims; removed immediately when the member is offboarded.",
+  },
 ]);
 
 export { schema };

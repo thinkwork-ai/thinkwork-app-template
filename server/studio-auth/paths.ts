@@ -6,11 +6,15 @@
 export const APP_AUTH_START = "/_app-auth/start";
 export const APP_AUTH_CALLBACK = "/_app-auth/callback";
 export const APP_AUTH_LOCAL_DEV = "/_app-auth/local-dev";
+export const APP_AUTH_MOBILE_START = "/_app-auth/mobile-start";
+export const APP_AUTH_MOBILE_EXCHANGE = "/_app-auth/mobile-exchange";
 
 export const APP_AUTH_PUBLIC_PATHS = [
   APP_AUTH_START,
   APP_AUTH_CALLBACK,
   APP_AUTH_LOCAL_DEV,
+  APP_AUTH_MOBILE_START,
+  APP_AUTH_MOBILE_EXCHANGE,
 ] as const;
 
 /**
