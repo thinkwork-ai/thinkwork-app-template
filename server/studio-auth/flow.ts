@@ -44,6 +44,7 @@ import {
   studioAppName,
   studioIdentityIssuer,
 } from "./config.js";
+import { signInMessagePage } from "./pages.js";
 import { APP_AUTH_CALLBACK, APP_AUTH_START } from "./paths.js";
 import {
   consumeStudioMobileHandoff,
@@ -215,15 +216,6 @@ function decodeStateCookie(
   }
 }
 
-function escapeHtml(text: string): string {
-  return text
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#39;");
-}
-
 function renderAuthMessagePage(
   event: H3Event,
   status: number,
@@ -234,11 +226,7 @@ function renderAuthMessagePage(
   setResponseStatus(event, status);
   setResponseHeader(event, "content-type", "text/html; charset=utf-8");
   setResponseHeader(event, "cache-control", "no-store");
-  const title = escapeHtml(studioAppName());
-  const retry = retryHref
-    ? `<p style="margin-top:20px"><a href="${escapeHtml(retryHref)}" style="display:inline-block;padding:10px 16px;border-radius:8px;background:#171717;color:#fafafa;text-decoration:none;font-weight:500">Sign in with ThinkWork</a></p>`
-    : "";
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title></head><body style="font-family:system-ui,-apple-system,sans-serif;display:grid;place-items:center;min-height:100vh;margin:0;background:#fafafa;color:#171717"><main style="max-width:420px;padding:32px;background:#fff;border:1px solid #e5e5e5;border-radius:12px"><h1 style="margin:0 0 8px;font-size:18px">${escapeHtml(heading)}</h1><p style="margin:0;color:#525252;line-height:1.5;font-size:14px">${escapeHtml(body)}</p>${retry}</main></body></html>`;
+  return signInMessagePage(studioAppName(), heading, body, retryHref);
 }
 
 function callbackUrl(event: H3Event): string {

@@ -39,6 +39,7 @@ import {
   APP_AUTH_MOBILE_EXCHANGE,
   APP_AUTH_MOBILE_START,
   APP_AUTH_PUBLIC_PATHS,
+  SESSION_SECONDS_LEFT_HEADER,
 } from "../server/studio-auth/paths.js";
 import {
   findLatestStudioAuthSessionForMember,
@@ -913,6 +914,16 @@ describe("Mobile OIDC + PKCE relay (PGlite)", () => {
     );
     expect(active.reachedHandler).toBe(true);
     expect(active.result).toEqual({ ok: true });
+    expect(active.event.res.headers.has(SESSION_SECONDS_LEFT_HEADER)).toBe(false);
+
+    // The session read alone says how long is left, for `app/lib/keep-signed-in.ts`.
+    const read = await runExpiryMiddleware(
+      "/_agent-native/auth/session",
+      `Bearer ${mobileToken}`,
+    );
+    const left = Number(read.event.res.headers.get(SESSION_SECONDS_LEFT_HEADER));
+    expect(left).toBeGreaterThan(3_500);
+    expect(left).toBeLessThanOrEqual(3_600);
 
     // 2. Once studio_auth_sessions.expires_at is in the past, 02-studio-session-expiry returns 401.
     await exec(`UPDATE studio_auth_sessions SET expires_at = ?`, [now - 10_000]);

@@ -11,6 +11,7 @@ export default defineConfig({
   },
   test: {
     environment: "node",
+    setupFiles: ["./tests/setup-pages.ts"],
     include: ["tests/**/*.spec.{ts,tsx}", "server/**/*.spec.ts", "app/**/*.spec.{ts,tsx}"],
     exclude: [
       "**/node_modules/**",

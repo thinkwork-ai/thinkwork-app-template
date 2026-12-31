@@ -14,6 +14,9 @@ Golden scaffold repository for standalone ThinkWork applications built on **Agen
   - Built on `@base-ui/react`, Tailwind CSS, and `@tabler/icons-react` (zero Radix dependencies).
   - Searchable Studio app switcher, pinned app chips (`Shift+Enter` to pin, `Alt+Left/Right` to reorder), Feedback button, Settings link, and AI Assistant sidebar toggle.
   - Degrades cleanly when `STUDIO_URL` is offline or unconfigured in local development.
+  - Opens each app in the environment the page is in, so switching from Test stays on Test.
+  - Lists only apps that carry this header. `app/components/shell/header-apps.ts` names the ones to leave out.
+- **Sign-in pages in the app's own colors (`server/studio-auth/pages.ts`)**: light or dark as the app is, "Signing you in to …" on the way to Studio, and a button only when it is needed. An open page renews its Studio sign-in in the background (`app/lib/keep-signed-in.ts`), and Settings, Sign out stays signed out.
 - **ODS-Ready Database Foundation (`server/db/` & `server/lib/uuidv7.ts`)**:
   - Dependency-free RFC 9562 monotonic `uuidv7()` generator.
   - `external_xrefs` table and idempotent upsert helpers for inbound sync and outbound ODS / GEI (`ods.entity_xref`) extraction.
