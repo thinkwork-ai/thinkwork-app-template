@@ -24,6 +24,7 @@ This file is the single source of instructions for coding agents working in this
 - NEVER install or import `radix-ui` or `@radix-ui/*`.
 - Keep the 40px top `<AppHeader />` (`app/components/shell/AppHeader.tsx`) and `<AppShell />` intact so the ThinkWork Studio app switcher, Feedback link, and AI assistant sidebar remain consistent across apps.
 - The sign-in pages (`server/studio-auth/pages.ts`) are sent without the app's stylesheet and repeat its colors. When you change the theme in `app/global.css`, change them there too; `tests/studio-sign-in-page.spec.ts` fails until they match.
+- The framework's own screens (Settings, the assistant, sharing) take their wording from `app/i18n.ts`, given to `<AppProviders>` in `app/root.tsx`. Without it they show label names such as "Search placeholder". English is bundled; keep the other languages as `import()` so a page does not download all eleven.
 - Sign a person out with `signOut({ redirectTo: "/sign-in?manual=1" })`. Without `manual=1`, the sign-in page signs them straight back in.
 
 ## Database, Multi-Tenancy & ODS Readiness (`server/db/`)
