@@ -18,6 +18,7 @@ import {
 
 import { AppShell } from "@/components/shell/AppShell";
 import { AppToolkitProvider } from "@/components/ui/toolkit-provider";
+import { i18nCatalog } from "@/i18n";
 import { KeepSignedIn } from "@/lib/keep-signed-in";
 import { TAB_ID } from "@/lib/tab-id";
 
@@ -65,7 +66,7 @@ export default function Root() {
   const [queryClient] = useState(() => createAgentNativeQueryClient());
   return (
     <AppToolkitProvider>
-      <AppProviders queryClient={queryClient}>
+      <AppProviders queryClient={queryClient} i18n={{ catalog: i18nCatalog }}>
         <DbSyncSetup />
         <KeepSignedIn />
         <AppShell>

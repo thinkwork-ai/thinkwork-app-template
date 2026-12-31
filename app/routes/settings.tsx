@@ -1,3 +1,4 @@
+import { useActionQuery } from "@agent-native/core/client/hooks";
 import {
   AccountSettingsCard,
   registerSettingsPages,
@@ -25,8 +26,10 @@ export function meta() {
 
 export default function SettingsRoute() {
   const agentSettingsTabs = useAgentSettingsTabs();
+  const shell = useActionQuery("get-studio-shell", {});
   return (
     <SettingsTabsPage
+      appName={shell.data?.appName ?? "ThinkWork App"}
       account={<AccountSettingsCard />}
       extraTabs={agentSettingsTabs}
     />
