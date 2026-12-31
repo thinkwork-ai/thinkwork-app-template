@@ -9,6 +9,9 @@ export const APP_AUTH_LOCAL_DEV = "/_app-auth/local-dev";
 export const APP_AUTH_MOBILE_START = "/_app-auth/mobile-start";
 export const APP_AUTH_MOBILE_EXCHANGE = "/_app-auth/mobile-exchange";
 
+/** On the framework's session read: the seconds before the Studio sign-in ends. */
+export const SESSION_SECONDS_LEFT_HEADER = "x-studio-session-seconds-left";
+
 export const APP_AUTH_PUBLIC_PATHS = [
   APP_AUTH_START,
   APP_AUTH_CALLBACK,

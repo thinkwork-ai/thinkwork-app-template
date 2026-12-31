@@ -18,6 +18,7 @@ import {
 
 import { AppShell } from "@/components/shell/AppShell";
 import { AppToolkitProvider } from "@/components/ui/toolkit-provider";
+import { KeepSignedIn } from "@/lib/keep-signed-in";
 import { TAB_ID } from "@/lib/tab-id";
 
 import stylesheet from "./global.css?url";
@@ -66,6 +67,7 @@ export default function Root() {
     <AppToolkitProvider>
       <AppProviders queryClient={queryClient}>
         <DbSyncSetup />
+        <KeepSignedIn />
         <AppShell>
           <Outlet />
         </AppShell>

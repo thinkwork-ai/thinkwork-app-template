@@ -6,7 +6,11 @@ import {
 } from "h3";
 
 import { studioIdentityIssuer } from "../studio-auth/config.js";
-import { APP_AUTH_START, normalizedPath } from "../studio-auth/paths.js";
+import {
+  APP_AUTH_START,
+  normalizedPath,
+  SESSION_SECONDS_LEFT_HEADER,
+} from "../studio-auth/paths.js";
 import { findStudioAuthSessionByToken } from "../studio-auth/session-store.js";
 
 const BYPASS_PREFIXES = [
@@ -56,6 +60,13 @@ export default defineMiddleware(async (event, next) => {
   ).catch(() => null);
 
   if (studioSession && !studioSession.expired) {
+    // The open page renews in time (`app/lib/keep-signed-in.ts`).
+    if (normalizedPath(event.url.pathname) === "/_agent-native/auth/session")
+      setResponseHeader(
+        event,
+        SESSION_SECONDS_LEFT_HEADER,
+        String(Math.floor((studioSession.record.expiresAt - Date.now()) / 1000)),
+      );
     return next();
   }
 

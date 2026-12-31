@@ -197,6 +197,8 @@ export function AppHeader({
   const rest = grouped
     ? matches.filter((app) => !pins.includes(app.ref))
     : matches;
+  const refs = apps.map((app) => app.ref);
+  const shownRefs = [...pinnedMatches, ...rest].map((app) => app.ref);
 
   const row = (app: MenuApp) => {
     const isPinned = pins.includes(app.ref);
@@ -273,6 +275,10 @@ export function AppHeader({
         <span className="shrink-0 font-semibold">ThinkWork</span>
         <Separator />
         <Combobox
+          // The list hides itself as empty unless it is told what it holds, in the order shown.
+          items={refs}
+          filteredItems={shownRefs}
+          itemToStringLabel={(ref: string) => byRef.get(ref)?.name ?? ""}
           value={null}
           onValueChange={(ref) => {
             if (typeof ref !== "string") return;

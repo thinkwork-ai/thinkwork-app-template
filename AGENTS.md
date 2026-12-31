@@ -23,6 +23,8 @@ This file is the single source of instructions for coding agents working in this
 - Use ShadCN components built on `@base-ui/react`, Tailwind CSS, and `@tabler/icons-react`.
 - NEVER install or import `radix-ui` or `@radix-ui/*`.
 - Keep the 40px top `<AppHeader />` (`app/components/shell/AppHeader.tsx`) and `<AppShell />` intact so the ThinkWork Studio app switcher, Feedback link, and AI assistant sidebar remain consistent across apps.
+- The sign-in pages (`server/studio-auth/pages.ts`) are sent without the app's stylesheet and repeat its colors. When you change the theme in `app/global.css`, change them there too; `tests/studio-sign-in-page.spec.ts` fails until they match.
+- Sign a person out with `signOut({ redirectTo: "/sign-in?manual=1" })`. Without `manual=1`, the sign-in page signs them straight back in.
 
 ## Database, Multi-Tenancy & ODS Readiness (`server/db/`)
 

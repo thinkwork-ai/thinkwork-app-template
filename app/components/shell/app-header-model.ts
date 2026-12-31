@@ -12,6 +12,8 @@ export interface HeaderApp {
   kind: HeaderAppKind;
   name: string;
   url: string;
+  /** Where Studio deploys it, by the environment's name. */
+  environments?: { name: string; origin: string }[];
 }
 
 export type MenuApp = HeaderApp & { lastOpenedAt: number | null };

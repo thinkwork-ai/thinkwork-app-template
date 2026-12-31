@@ -16,6 +16,8 @@ import {
 } from "./app-header-client";
 import type { HeaderData } from "./app-header-model";
 import { AppHeader } from "./AppHeader";
+import { menuClient, menuData } from "./header-apps";
+import { useEnvironmentLabel } from "./use-environment-label";
 
 interface StudioShellPayload {
   studioUrl: string | null;
@@ -34,6 +36,7 @@ export function StudioAppHeader() {
   const { session } = useSession();
   const shellQuery = useActionQuery<StudioShellPayload>("get-studio-shell", {});
   const shell = shellQuery.data;
+  const environment = useEnvironmentLabel();
 
   const client = useMemo(() => {
     if (shell?.studioUrl && shell.idToken) {
@@ -88,9 +91,18 @@ export function StudioAppHeader() {
       ],
       pins: [],
       current: currentRef,
-      environment: shell?.environment ?? null,
+      environment,
     }),
-    [fallbackEmail, shell?.orgId, currentRef, appName, shell?.environment],
+    [fallbackEmail, shell?.orgId, currentRef, appName, environment],
+  );
+
+  const menu = useMemo(
+    () =>
+      remoteData && {
+        data: menuData(remoteData, environment),
+        client: menuClient(client, remoteData),
+      },
+    [remoteData, client, environment],
   );
 
   const slot = (
@@ -125,9 +137,9 @@ export function StudioAppHeader() {
 
   return (
     <AppHeader
-      data={remoteData ?? fallbackData}
-      client={client}
-      appLabel={remoteData ? undefined : appName}
+      data={menu?.data ?? fallbackData}
+      client={menu?.client ?? client}
+      appLabel={menu ? undefined : appName}
       slot={slot}
     />
   );
